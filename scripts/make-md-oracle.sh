@@ -35,8 +35,11 @@ modprobe linear || { echo "cannot load md linear on kernel $(uname -r) (absent f
 rm -rf "$out"
 mkdir -p "$out"
 
+# shellcheck source=scripts/oracle-md-device.sh
+source "$(dirname "${BASH_SOURCE[0]}")/oracle-md-device.sh"
+oracle_reserve_md
+
 MEMBER_MIB=24
-next_md=100
 loops=()
 md=""
 cleanup() {
@@ -44,6 +47,9 @@ cleanup() {
     for l in "${loops[@]}"; do losetup -d "$l" 2>/dev/null || true; done
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 # make_case NAME LEVEL MEMBERS METADATA [mdadm options...]
 #
@@ -61,16 +67,12 @@ make_case() {
         truncate -s "${sizes[$s]:-$MEMBER_MIB}M" "$dir/member-$s.img"
         loops+=("$(losetup --find --show "$dir/member-$s.img")")
     done
-    md=/dev/md$next_md
-    # mdadm refuses a device number past 127 ("cannot be set as devname"),
-    # and every array is stopped before the next is made, so the numbers
-    # go round 100..127 rather than climbing past the limit.
-    next_md=$((next_md == 127 ? 100 : next_md + 1))
     # Members are listed in slot order, so member-<s> is slot s. Not
     # --quiet: it also silences why mdadm refused a geometry, and a create
     # that fails must say why.
-    mdadm --create "$md" --run --level="$level" --raid-devices="$n" \
+    mdadm --create "$reserved_md" --run --level="$level" --raid-devices="$n" \
         --metadata="$meta" "$@" "${loops[@]}" </dev/null
+    md=$reserved_md
     # Let the initial resync finish, so parity is the kernel's own.
     mdadm --wait "$md" >/dev/null 2>&1 || true
     local bytes

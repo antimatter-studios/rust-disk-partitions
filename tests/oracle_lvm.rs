@@ -46,6 +46,17 @@ fn oracle_dir() -> PathBuf {
     dir
 }
 
+/// New fixtures record the name given to LVM, independently of our reader.
+fn fixture_vg_name(dir: &Path, legacy: &str) -> String {
+    let path = dir.join("vg-name");
+    match fs::read_to_string(&path) {
+        Ok(name) => name.trim_end().to_owned(),
+        // Keep accepting fixtures made before the builders used unique names.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => legacy.to_owned(),
+        Err(err) => panic!("read {}: {err}", path.display()),
+    }
+}
+
 fn same(what: &str, dev: &dyn BlockRead, expect_path: &Path) {
     let bytes = matches(what, dev, expect_path);
     println!("lvm oracle: {what} matches the kernel ({bytes} bytes)");
@@ -132,7 +143,7 @@ fn a_synology_layout_reads_through_gpt_md_and_lvm() {
         let data = MdArray::assemble(partitions(&dir, 1, skip)).unwrap();
         assert_eq!(data.superblock().level, 5);
         let vg = read_volume_group(std::slice::from_ref(&data)).unwrap();
-        assert_eq!(vg.name, "vg1000");
+        assert_eq!(vg.name, fixture_vg_name(&dir, "vg1000"));
         let lv = LogicalVolume::open(vec![data], "lv").unwrap();
         same(
             &format!("synology/vg1000/lv without disk {skip:?}"),
@@ -306,7 +317,7 @@ fn a_synology_layout_is_discovered_from_the_disks_alone() {
         assert_eq!(vgs.volume_groups.len(), 1);
         assert_eq!(vgs.others.len(), 1, "the system array holds no PV");
         let group = vgs.volume_groups.into_iter().next().unwrap();
-        assert_eq!(group.volume_group.name, "vg1000");
+        assert_eq!(group.volume_group.name, fixture_vg_name(&dir, "vg1000"));
         assert!(group.missing.is_empty());
         let names: Vec<&str> = group
             .volume_group
@@ -354,7 +365,7 @@ fn a_volume_group_over_two_md_arrays_reads_the_kernels_bytes() {
             let arrays = [&raid5, &raid1];
             let devs: Vec<&MdArray<OwnedSlice>> = order.iter().map(|&i| arrays[i]).collect();
             let vg = read_volume_group(&devs).unwrap();
-            assert_eq!(vg.name, "vgshr");
+            assert_eq!(vg.name, fixture_vg_name(&dir, "vgshr"));
             assert_eq!(vg.physical_volumes.len(), 2);
             let lv = LogicalVolume::open(devs, "lv").unwrap();
             let pvs_used: std::collections::BTreeSet<&str> = lv
