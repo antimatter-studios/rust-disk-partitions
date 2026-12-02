@@ -21,6 +21,9 @@
 # Usage: sudo scripts/make-md-oracle.sh OUT
 set -euo pipefail
 
+# shellcheck source=scripts/oracle-io.sh
+source "$(dirname "${BASH_SOURCE[0]}")/oracle-io.sh"
+
 out="${1:?usage: make-md-oracle.sh OUT}"
 command -v mdadm >/dev/null || { echo "mdadm not found (apt-get install mdadm); this script does not skip" >&2; exit 1; }
 # Named here so a missing personality says which, rather than surfacing
@@ -72,14 +75,11 @@ make_case() {
     mdadm --wait "$md" >/dev/null 2>&1 || true
     local bytes
     bytes="$(blockdev --getsize64 "$md")"
-    dd if=/dev/urandom of="$md" bs=1M count=$((bytes / 1048576)) iflag=fullblock oflag=direct status=none
-    if [ $((bytes % 1048576)) -ne 0 ]; then
-        dd if=/dev/urandom of="$md" bs=512 seek=$((bytes / 1048576 * 2048)) \
-            count=$(((bytes % 1048576) / 512)) oflag=direct status=none
-    fi
+    # Random data through the array, then flushed: the parity is the kernel's own.
+    oracle_write_random "$md" 0 "$bytes"
     sync
     mdadm --wait "$md" >/dev/null 2>&1 || true
-    dd if="$md" of="$dir/array.bin" bs=1M iflag=direct status=none
+    oracle_read_all "$md" "$dir/array.bin"
     for ((s = 0; s < n; s++)); do
         mdadm --examine "${loops[$s]}" >"$dir/member-$s.examine"
     done
