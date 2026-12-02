@@ -124,6 +124,11 @@ pub use sniff::{sniff, FsKind};
 // originally lived here but moved to fs-core in v0.2 — they're generic
 // block-layer types, not partition-specific. Re-exported to keep
 // existing `disk_partitions::SliceReader` callers working.
+//
+// And fs-core itself: implementing `BlockRead` or `BlockDevice` names its
+// `Result` and `Error`, and a consumer that adds fs-core on its own may get
+// another version of it, whose types are other types (#200).
+pub use fs_core;
 pub use fs_core::{BlockDevice, BlockRead, FileDevice as FileBlock, OwnedSlice, SliceReader};
 
 #[cfg(test)]
