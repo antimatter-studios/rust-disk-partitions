@@ -39,13 +39,14 @@ if bash "$PLAN" "" >/dev/null 2>&1; then fail "ci-plan with no event succeeded";
 
 # --- the verdict ------------------------------------------------------------
 # needs <changes> <test> <test-release> <oracle> <fmt> <semver> [<blk-probe>
-# <blk-probe-package>]: a toJSON(needs) object with those results; "-" leaves
+# <blk-probe-package> [<macos>]]: a toJSON(needs) object with those results; "-" leaves
 # the job out. The two blk-probe jobs are gated exactly as the test matrix is,
 # so when they are not given they take its result.
 needs() {
-    local names=(changes test test-release oracle fmt semver blk-probe blk-probe-package) results=("$@") i out= sep=
+    local names=(changes test test-release oracle fmt semver blk-probe blk-probe-package macos) results=("$@") i out= sep=
     [ "$#" -eq 6 ] && results+=("$2" "$2")
-    for i in 0 1 2 3 4 5 6 7; do
+    [ "$#" -eq 9 ] || results+=("$2")
+    for i in 0 1 2 3 4 5 6 7 8; do
         [ "${results[$i]}" = - ] && continue
         out="$out$sep\"${names[$i]}\":{\"result\":\"${results[$i]}\",\"outputs\":{}}"
         sep=,
@@ -94,6 +95,11 @@ verdict fail full true "$(needs $S $S $S $S $S $S $S cancelled)" "full, blk-prob
 verdict pass quick false "$(needs $S skipped skipped skipped $S $S skipped skipped)" "quick, docs only, blk-probe skipped"
 verdict fail quick true "$(needs $S $S skipped skipped $S $S - $S)" "quick, blk-probe missing"
 verdict fail full true "$(needs $S $S $S $S $S $S $S -)" "full, blk-probe package missing"
+# The Mac job: gated the same way.
+verdict fail quick true "$(needs $S $S skipped skipped $S $S $S $S skipped)" "quick, macos skipped"
+verdict fail quick true "$(needs $S $S skipped skipped $S $S $S $S failure)" "quick, macos failed"
+verdict fail full true "$(needs $S $S $S $S $S $S $S $S cancelled)" "full, macos cancelled"
+verdict fail full true "$(needs $S $S $S $S $S $S $S $S -)" "full, macos missing"
 
 verdict fail full true "$(needs $S $S $S - $S $S)" "full, oracle missing"
 verdict fail quick true "$(needs $S $S - skipped $S $S)" "quick, release missing"

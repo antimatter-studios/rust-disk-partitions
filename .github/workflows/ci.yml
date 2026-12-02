@@ -103,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -260,7 +260,7 @@ jobs:
   # #119.
   #
   # IT IS ITS OWN JOB BECAUSE THE TARGET IS BEHIND A FEATURE. The oracle
-  # refuses to skip when a tool is missing, and `test / macos-latest`
+  # refuses to skip when a tool is missing, and the `macos` job
   # and `test / windows-latest` have none of these tools -- so the
   # target carries `required-features = ["oracle"]` in Cargo.toml and is
   # not in `--all-targets` anywhere else. This job is the one place the
@@ -413,7 +413,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -496,8 +496,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: darwin-arm64
-            runner: macos-latest
           - platform: linux-x86_64
             runner: ubuntu-latest
     runs-on: ${{ matrix.runner }}
@@ -525,6 +523,89 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blk-probe-tarball-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # ONE MAC JOB. GitHub has too few Macs, and a job that gets none is cancelled.
+  # So what the three Mac legs of `test`, `blk-probe` and `blk-probe-package`
+  # ran is steps of one job. A check runs whatever happened to the one before
+  # it. tests/scripts/test-one-mac-job.sh holds the list.
+  macos:
+    name: macos (test, blk-probe, package)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: clone rust-fs-core sibling
+        run: git clone --depth 1 --branch v0.3.12 https://github.com/antimatter-studios/rust-fs-core.git ../rust-fs-core
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable, 2026-09-27
+        with:
+          toolchain: 1.95.0
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: ready to check
+        id: ready
+        run: cargo --version
+      - name: build
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: cargo build --locked --all-targets
+      - name: test
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          bash ../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 30000 -- cargo test --locked --all-targets
+          bash ../rust-fs-core/scripts/test-floor.sh debug 258
+        env:
+          EXPECT_OVERFLOW_CHECKS: "1"
+      - name: clippy
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: build blk-probe
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: cargo test --locked -p rust-blk-probe --all-targets --no-run
+      - name: build blk-probe (release)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: cargo test --locked --release -p rust-blk-probe --all-targets --no-run
+      - name: test blk-probe (debug)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          bash ../rust-fs-core/scripts/tier.sh "blk-probe (debug)" blk-probe-debug 175 8000 -- cargo test --locked -p rust-blk-probe --all-targets
+          bash ../rust-fs-core/scripts/test-floor.sh blk-probe-debug 51
+      - name: test blk-probe (release)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          bash ../rust-fs-core/scripts/tier.sh "blk-probe (release)" blk-probe-release 175 8000 -- cargo test --locked --release -p rust-blk-probe --all-targets
+          bash ../rust-fs-core/scripts/test-floor.sh blk-probe-release 51
+      - name: clippy blk-probe
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: cargo clippy --locked -p rust-blk-probe --all-targets -- -D warnings
+      - name: build the binary the tarball carries
+        id: binary
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: cargo build --locked --release -p rust-blk-probe --bin blk_probe
+      - name: package it, and check what was packaged
+        id: tarball
+        if: ${{ !cancelled() && steps.binary.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version = ' crates/blk-probe/Cargo.toml | sed 's/version = //; s/"//g')"
+          tarball="$(bash crates/blk-probe/scripts/package.sh target/release/blk_probe "$version" darwin-arm64 dist)"
+          bash crates/blk-probe/scripts/check-package.sh "$tarball"
+      - name: keep the tier logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tier-logs-macos
+          path: tmp/logs/
+          if-no-files-found: warn
+      - name: keep the tarball
+        if: ${{ !cancelled() && steps.tarball.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blk-probe-tarball-darwin-arm64
           path: dist/
           if-no-files-found: error
           retention-days: 7
@@ -648,7 +729,7 @@ jobs:
     # plan or a documentation-only change, the test matrix and the two
     # blk-probe jobs only on the latter, and nothing else at all.
     if: always()
-    needs: [changes, test, test-release, oracle, fmt, semver, blk-probe, blk-probe-package]
+    needs: [changes, test, test-release, oracle, fmt, semver, blk-probe, blk-probe-package, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
