@@ -34,6 +34,9 @@
 # Usage: sudo scripts/make-lvm-oracle.sh OUT
 set -euo pipefail
 
+# shellcheck source=scripts/oracle-io.sh
+source "$(dirname "${BASH_SOURCE[0]}")/oracle-io.sh"
+
 out="${1:?usage: make-lvm-oracle.sh OUT}"
 for t in mdadm pvcreate sfdisk; do
     command -v "$t" >/dev/null || { echo "$t not found (apt-get install mdadm lvm2 fdisk); this script does not skip" >&2; exit 1; }
@@ -69,9 +72,9 @@ attach() {
 fill() {
     local dev="$1" bytes
     bytes="$(blockdev --getsize64 "$dev")"
-    dd if=/dev/urandom of="$dev" bs=64K count=$((bytes / 65536)) iflag=fullblock oflag=direct status=none
+    oracle_write_random "$dev" 0 "$bytes"
     sync
-    dd if="$dev" of="$3/$2.bin" bs=64K iflag=direct status=none
+    oracle_read_all "$dev" "$3/$2.bin"
     echo "lvm oracle: $(basename "$3")/$2 ($bytes bytes)"
 }
 
@@ -247,7 +250,7 @@ vgs+=(oracle-thin)
 lvcreate "${LVM[@]}" -q -y --type thin-pool --chunksize 64k -L 16M -n pool oracle-thin
 lvcreate "${LVM[@]}" -q -y -V 24M -T oracle-thin/pool -n t
 put() {
-    dd if=/dev/urandom of=/dev/oracle-thin/t bs=64K seek="$1" count="$2" iflag=fullblock oflag=direct status=none
+    oracle_write_random /dev/oracle-thin/t $(($1 * 65536)) $(($2 * 65536))
 }
 put 0 16
 put 100 8
@@ -259,7 +262,7 @@ put 8 4
 put 200 2
 sync
 for lv in t snap; do
-    dd if="/dev/oracle-thin/$lv" of="$d/$lv.bin" bs=64K iflag=direct status=none
+    oracle_read_all "/dev/oracle-thin/$lv" "$d/$lv.bin"
     echo "lvm oracle: thin/$lv ($(blockdev --getsize64 "/dev/oracle-thin/$lv") bytes)"
 done
 vgcfgbackup "${LVM[@]}" -q -f "$d/vg.txt" oracle-thin
