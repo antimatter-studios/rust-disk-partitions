@@ -41,7 +41,9 @@ python3 -c 'import yaml' 2>/dev/null ||
 
 # The platforms a release ships. check-package.sh knows how to recognise
 # each one's binary; this is the list a release must actually contain.
-PLATFORMS="darwin-arm64 linux-x86_64"
+# linux-arm64 joined for the aarch64 harness guest on an Apple-silicon Mac
+# and for a Raspberry Pi (#207).
+PLATFORMS="darwin-arm64 linux-x86_64 linux-arm64"
 
 # scan <release|ci> <workflow>: every gap, one per line; nothing when clean.
 scan() {
@@ -65,6 +67,9 @@ def native(platform, runner):
         return r.startswith("macos-") and not re.search(r"^macos-13|intel|large", r)
     if platform == "linux-x86_64":
         return r.startswith("ubuntu-") and not r.endswith("-arm")
+    if platform == "linux-arm64":
+        # GitHub's arm64 Linux images are the ubuntu-*-arm ones.
+        return r.startswith("ubuntu-") and r.endswith("-arm")
     return False
 
 def legs(job):
@@ -190,6 +195,8 @@ jobs:
             runner: macos-latest
           - platform: linux-x86_64
             runner: ubuntu-latest
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
     runs-on: \${{ matrix.runner }}
     steps:
       - run: |
@@ -238,9 +245,15 @@ refused "a release with no linux-x86_64 leg" \
 refused "a release with no darwin-arm64 leg" \
     "no job packages a darwin-arm64 tarball" \
     '/platform: darwin-arm64/,/runner: macos-latest/d'
+refused "a release with no linux-arm64 leg" \
+    "no job packages a linux-arm64 tarball" \
+    '/platform: linux-arm64/,/runner: ubuntu-24.04-arm/d'
 refused "linux-x86_64 built on an arm runner" \
     "packages linux-x86_64 on ubuntu-24.04-arm" \
     's/runner: ubuntu-latest/runner: ubuntu-24.04-arm/'
+refused "linux-arm64 built on an x86_64 runner" \
+    "packages linux-arm64 on ubuntu-latest" \
+    's/runner: ubuntu-24.04-arm/runner: ubuntu-latest/'
 refused "darwin-arm64 built on an Intel runner" \
     "packages darwin-arm64 on macos-13" \
     's/runner: macos-latest/runner: macos-13/'
