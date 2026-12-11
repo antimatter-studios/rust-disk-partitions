@@ -21,7 +21,10 @@ this crate tells you:
 2. What partitions exist? (start, length, type, label, UUID)
 3. For each partition, what filesystem signature is at the start?
 
-It does **not** mount anything, decode files, or write — it's a probe.
+It does **not** mount anything, decode files, or write. A LUKS2 volume is
+the one place it goes further than a probe: `luks::unlock` derives the
+volume key and hands back the decrypted data area as another `BlockRead`,
+read on demand and never written.
 
 ## Status
 
@@ -65,7 +68,14 @@ It does **not** mount anything, decode files, or write — it's a probe.
       says whether one device is an `md` member or an LVM2 PV. Checked by
       discovering a Synology-style layout from its disk images alone
       (`tests/oracle_lvm.rs`)
-- [ ] LUKS detection
+- [x] LUKS1/LUKS2 detection (`luks::probe`) and LUKS2 read-only unlock
+      (`luks::unlock`) — argon2id, argon2i and pbkdf2 keyslots, the LUKS1
+      anti-forensic splitter, aes-xts-plain64 segments with 256- and
+      512-bit keys and 512- to 4096-byte sectors, primary/secondary header
+      recovery, and several keyslots. LUKS1, other ciphers, integrity and
+      reencryption layouts and detached headers are refused by name.
+      Checked byte for byte against volumes `cryptsetup` made and the
+      plaintext the kernel's dm-crypt read (`tests/oracle_luks.rs`).
 - [ ] Logical-partition (extended MBR) chain walking. Until it exists,
       `mbr::parse` and `probe` leave the extended container itself out of
       the list rather than reporting it as if it were one of the volumes

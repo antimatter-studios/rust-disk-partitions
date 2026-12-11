@@ -249,6 +249,23 @@ tasks:
       - '../rust-fs-core/scripts/tier.sh "test (oracle lvm)" oracle-lvm 50 3550 -- cargo test --locked --quiet --features oracle --test oracle_lvm -- --nocapture'
       - 'bash ../rust-fs-core/scripts/test-floor.sh oracle-lvm 3'
 
+  test:oracle-luks:
+    desc: LUKS2 volumes unlocked by this crate against the kernel's dm-crypt
+    # Builds the volumes first: scripts/make-luks-oracle.sh needs root,
+    # cryptsetup, mkfs.ext4 and dm-crypt, and writes them under
+    # $LUKS_ORACLE_DIR (default tmp/luks-oracle), where the test reads
+    # them. The test fails naming the script when they are absent.
+    cmds:
+      - 'sudo scripts/make-luks-oracle.sh "${LUKS_ORACLE_DIR:-tmp/luks-oracle}"'
+      - 'cargo test --locked --features oracle --test oracle_luks --no-run'
+      # Budget: 19 lines / 864 bytes measured on 2026-12-11 with the 13
+      # cases (three KDF/hash pairs over two key sizes and two sector
+      # sizes, two slots, a killed slot, both header-damage cases and the
+      # LUKS1/cbc-essiv/detached refusals). 40 / 3000 is about twice the
+      # measurement.
+      - '../rust-fs-core/scripts/tier.sh "test (oracle luks)" oracle-luks 40 3000 -- cargo test --locked --quiet --features oracle --test oracle_luks -- --nocapture'
+      - 'bash ../rust-fs-core/scripts/test-floor.sh oracle-luks 13'
+
   clean:
     desc: Remove this crate's cargo output
     cmds: ['cargo clean']
