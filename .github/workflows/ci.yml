@@ -243,7 +243,7 @@ jobs:
         # the other job. See the debug step above for why the output is a
         # verdict rather than a transcript.
         run: |
-          bash ../rust-fs-core/scripts/tier.sh "test (release)" release 520 30000 -- cargo test --locked --release --all-targets
+          bash ../rust-fs-core/scripts/tier.sh "test (release)" release 520 34400 -- cargo test --locked --release --all-targets
           bash ../rust-fs-core/scripts/test-floor.sh release 258
       - name: keep the tier logs
         # `if: always()`, because the run worth reading is the one that

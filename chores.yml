@@ -157,8 +157,8 @@ tasks:
   # ever goes up.
   #
   #   tier     measured lines/bytes   budget         floor  measured tests
-  #   debug    397 / 24,098           520 / 30,000     258  311
-  #   release  399 / 24,217           520 / 30,000     258  311
+  #   debug    489 / 30,173           520 / 34,400     258  397
+  #   release  (same suite; not re-measured)  520 / 34,400 258  397
   #   oracle    14 /    667            40 /  3,000       9  9
   #
   # EVERY ROW WAS MEASURED IN CI. The debug and release rows are from the
@@ -187,7 +187,10 @@ tasks:
   # `test:scripts` has no budget and no floor on purpose: it prints one PASS
   # line per check rather than cargo's `test result:` lines, so the floor
   # would read zero for a tier that ran everything.
-  # BUDGET: 520 lines and 30000 bytes for both profiles, about 25% over the
+  # BUDGET: 520 lines and 34400 bytes for both profiles. 34400 is the
+  # macOS leg's 30,173 bytes on 2026-12-11 (489 lines, 397 tests) with the
+  # usual headroom; 30000 was the old 24,098-byte measurement and no longer
+  # fitted the suite once LUKS2 added 19 unit tests.
   # warm measurement on main run 37516034159 (release 399 lines / 24,217
   # bytes, debug 397 / 24,098 on windows-latest, the largest leg). It was
   # first set from a cold release run that compiled inside the tier (491 /
@@ -197,7 +200,7 @@ tasks:
     desc: The suite, in debug, where overflow checks are on
     cmds:
       - 'cargo build --locked --all-targets'
-      - '../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 30000 -- cargo test --locked --all-targets'
+      - '../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 34400 -- cargo test --locked --all-targets'
       - 'bash ../rust-fs-core/scripts/test-floor.sh debug 258'
 
   test:release:
@@ -207,7 +210,7 @@ tasks:
     # disk. tests/ci_profile.rs holds the debug run to being a debug run.
     cmds:
       - 'cargo test --locked --release --all-targets --no-run'
-      - '../rust-fs-core/scripts/tier.sh "test (release)" release 520 30000 -- cargo test --locked --release --all-targets'
+      - '../rust-fs-core/scripts/tier.sh "test (release)" release 520 34400 -- cargo test --locked --release --all-targets'
       - 'bash ../rust-fs-core/scripts/test-floor.sh release 258'
 
   test:oracle:
