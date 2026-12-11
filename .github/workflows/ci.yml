@@ -180,8 +180,14 @@ jobs:
         # number: their target carries `required-features = ["oracle"]`,
         # so `--all-targets` here does not build it. That job has its own
         # tier and its own floor.
+        #
+        # THE BUDGET IS 34400: every test passed and the run printed 30173
+        # bytes (run 48850051029, job test (debug) on 2026-12-11), 173 over
+        # the 30000 this used to hold. The extra output is the LUKS2 tests this
+        # branch adds, so the limit is measured, not guessed: 14% above the
+        # 30173 it printed.
         run: |
-          bash ../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 30000 -- cargo test --locked --all-targets
+          bash ../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 34400 -- cargo test --locked --all-targets
           bash ../rust-fs-core/scripts/test-floor.sh debug 258
         env:
           EXPECT_OVERFLOW_CHECKS: "1"
