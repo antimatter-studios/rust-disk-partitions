@@ -51,6 +51,18 @@ crc32fast = "1"
 # Block-device trait surface (BlockRead + FileDevice). Local path dep until
 # both crates publish; flip to a published version on the first release.
 rust-fs-core = { path = "../rust-fs-core", version = "0.3.12" }
+# LUKS2 (src/luks.rs): the key derivation, the keyslot and data ciphers,
+# the header checksum and the JSON metadata. All MIT/Apache-2.0, pure
+# Rust, and unconditional: unlocking is part of the library, not a feature.
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }
+aes = { version = "0.8", features = ["zeroize"] }
+xts-mode = { version = "0.5", default-features = false }
+pbkdf2 = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = "1"
 
 [dev-dependencies]
 # YAML parser for tests/ci_profile.rs, which reads .github/workflows/ci.yml
@@ -112,6 +124,13 @@ required-features = ["oracle"]
 # sudo first; the target fails rather than skips when they are absent.
 [[test]]
 name = "oracle_lvm"
+required-features = ["oracle"]
+
+# LUKS2 volumes against the kernel's dm-crypt plaintext. Built by
+# scripts/make-luks-oracle.sh as root first (cryptsetup, mkfs.ext4); the
+# target fails rather than skips when they are absent.
+[[test]]
+name = "oracle_luks"
 required-features = ["oracle"]
 
 # ONE rust-fs-core FOR THE WHOLE GRAPH. The image readers the tool links

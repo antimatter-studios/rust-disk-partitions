@@ -107,6 +107,7 @@ pub mod container;
 pub mod error;
 pub mod gpt;
 pub mod gpt_write;
+pub mod luks;
 pub mod lvm;
 pub mod mbr;
 pub mod md;

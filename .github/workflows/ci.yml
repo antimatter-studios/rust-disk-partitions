@@ -180,8 +180,14 @@ jobs:
         # number: their target carries `required-features = ["oracle"]`,
         # so `--all-targets` here does not build it. That job has its own
         # tier and its own floor.
+        #
+        # THE BUDGET IS 34400: every test passed and the run printed 30173
+        # bytes (run 48850051029, job test (debug) on 2026-12-11), 173 over
+        # the 30000 this used to hold. The extra output is the LUKS2 tests this
+        # branch adds, so the limit is measured, not guessed: 14% above the
+        # 30173 it printed.
         run: |
-          bash ../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 30000 -- cargo test --locked --all-targets
+          bash ../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 34400 -- cargo test --locked --all-targets
           bash ../rust-fs-core/scripts/test-floor.sh debug 258
         env:
           EXPECT_OVERFLOW_CHECKS: "1"
@@ -237,7 +243,7 @@ jobs:
         # the other job. See the debug step above for why the output is a
         # verdict rather than a transcript.
         run: |
-          bash ../rust-fs-core/scripts/tier.sh "test (release)" release 520 30000 -- cargo test --locked --release --all-targets
+          bash ../rust-fs-core/scripts/tier.sh "test (release)" release 520 34400 -- cargo test --locked --release --all-targets
           bash ../rust-fs-core/scripts/test-floor.sh release 258
       - name: keep the tier logs
         # `if: always()`, because the run worth reading is the one that
@@ -385,6 +391,30 @@ jobs:
         run: |
           bash ../rust-fs-core/scripts/tier.sh "test (oracle lvm)" oracle-lvm 50 3550 -- cargo test --locked --quiet --features oracle --test oracle_lvm -- --nocapture
           bash ../rust-fs-core/scripts/test-floor.sh oracle-lvm 3
+      # THE KERNEL AS THE LUKS2 ORACLE. scripts/make-luks-oracle.sh has
+      # cryptsetup make LUKS2 volumes (argon2id, argon2i, pbkdf2-sha256 and
+      # pbkdf2-sha512 over 256- and 512-bit keys and 512- and 4096-byte
+      # sectors), opens each through dm-crypt, writes an ext4 filesystem
+      # through the kernel, and dumps what /dev/mapper returned. It also
+      # builds the two-slot, killed-slot, zeroed-primary, both-zeroed,
+      # LUKS1, aes-cbc-essiv and detached-header cases. tests/oracle_luks.rs
+      # unlocks each image with this crate and requires the kernel's bytes
+      # back, whole and unchanged on disk. It needs root, cryptsetup and
+      # dm-crypt, which this runner has; the test fails, never skips, when
+      # the volumes are missing.
+      - name: build LUKS2 volumes with cryptsetup and the kernel
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cryptsetup-bin e2fsprogs
+          sudo bash scripts/make-luks-oracle.sh tmp/luks-oracle
+      - name: build the LUKS2 oracle tests
+        run: cargo test --locked --features oracle --test oracle_luks --no-run
+      - name: test the LUKS2 oracle
+        shell: bash
+        # Floor: every one of the 13 cases must run. The per-case line the
+        # test prints names the case and how many bytes matched.
+        run: |
+          bash ../rust-fs-core/scripts/tier.sh "test (oracle luks)" oracle-luks 40 3000 -- cargo test --locked --quiet --features oracle --test oracle_luks -- --nocapture
+          bash ../rust-fs-core/scripts/test-floor.sh oracle-luks 13
       - name: keep the tier logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -561,7 +591,7 @@ jobs:
       - name: test
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
-          bash ../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 30000 -- cargo test --locked --all-targets
+          bash ../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 34400 -- cargo test --locked --all-targets
           bash ../rust-fs-core/scripts/test-floor.sh debug 258
         env:
           EXPECT_OVERFLOW_CHECKS: "1"

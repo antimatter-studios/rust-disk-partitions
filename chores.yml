@@ -157,8 +157,8 @@ tasks:
   # ever goes up.
   #
   #   tier     measured lines/bytes   budget         floor  measured tests
-  #   debug    397 / 24,098           520 / 30,000     258  311
-  #   release  399 / 24,217           520 / 30,000     258  311
+  #   debug    489 / 30,173           520 / 34,400     258  397
+  #   release  (same suite; not re-measured)  520 / 34,400 258  397
   #   oracle    14 /    667            40 /  3,000       9  9
   #
   # EVERY ROW WAS MEASURED IN CI. The debug and release rows are from the
@@ -187,7 +187,10 @@ tasks:
   # `test:scripts` has no budget and no floor on purpose: it prints one PASS
   # line per check rather than cargo's `test result:` lines, so the floor
   # would read zero for a tier that ran everything.
-  # BUDGET: 520 lines and 30000 bytes for both profiles, about 25% over the
+  # BUDGET: 520 lines and 34400 bytes for both profiles. 34400 is the
+  # macOS leg's 30,173 bytes on 2026-12-11 (489 lines, 397 tests) with the
+  # usual headroom; 30000 was the old 24,098-byte measurement and no longer
+  # fitted the suite once LUKS2 added 19 unit tests.
   # warm measurement on main run 37516034159 (release 399 lines / 24,217
   # bytes, debug 397 / 24,098 on windows-latest, the largest leg). It was
   # first set from a cold release run that compiled inside the tier (491 /
@@ -197,7 +200,7 @@ tasks:
     desc: The suite, in debug, where overflow checks are on
     cmds:
       - 'cargo build --locked --all-targets'
-      - '../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 30000 -- cargo test --locked --all-targets'
+      - '../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 34400 -- cargo test --locked --all-targets'
       - 'bash ../rust-fs-core/scripts/test-floor.sh debug 258'
 
   test:release:
@@ -207,7 +210,7 @@ tasks:
     # disk. tests/ci_profile.rs holds the debug run to being a debug run.
     cmds:
       - 'cargo test --locked --release --all-targets --no-run'
-      - '../rust-fs-core/scripts/tier.sh "test (release)" release 520 30000 -- cargo test --locked --release --all-targets'
+      - '../rust-fs-core/scripts/tier.sh "test (release)" release 520 34400 -- cargo test --locked --release --all-targets'
       - 'bash ../rust-fs-core/scripts/test-floor.sh release 258'
 
   test:oracle:
@@ -248,6 +251,23 @@ tasks:
       # line), so 38 / ~2720; ~30% over that is 50 / 3550. Was 40 / 3000.
       - '../rust-fs-core/scripts/tier.sh "test (oracle lvm)" oracle-lvm 50 3550 -- cargo test --locked --quiet --features oracle --test oracle_lvm -- --nocapture'
       - 'bash ../rust-fs-core/scripts/test-floor.sh oracle-lvm 3'
+
+  test:oracle-luks:
+    desc: LUKS2 volumes unlocked by this crate against the kernel's dm-crypt
+    # Builds the volumes first: scripts/make-luks-oracle.sh needs root,
+    # cryptsetup, mkfs.ext4 and dm-crypt, and writes them under
+    # $LUKS_ORACLE_DIR (default tmp/luks-oracle), where the test reads
+    # them. The test fails naming the script when they are absent.
+    cmds:
+      - 'sudo scripts/make-luks-oracle.sh "${LUKS_ORACLE_DIR:-tmp/luks-oracle}"'
+      - 'cargo test --locked --features oracle --test oracle_luks --no-run'
+      # Budget: 19 lines / 864 bytes measured on 2026-12-11 with the 13
+      # cases (three KDF/hash pairs over two key sizes and two sector
+      # sizes, two slots, a killed slot, both header-damage cases and the
+      # LUKS1/cbc-essiv/detached refusals). 40 / 3000 is about twice the
+      # measurement.
+      - '../rust-fs-core/scripts/tier.sh "test (oracle luks)" oracle-luks 40 3000 -- cargo test --locked --quiet --features oracle --test oracle_luks -- --nocapture'
+      - 'bash ../rust-fs-core/scripts/test-floor.sh oracle-luks 13'
 
   clean:
     desc: Remove this crate's cargo output
