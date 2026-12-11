@@ -1,8 +1,8 @@
 name: release blk.probe
 
 # A pushed `blk-probe-v<version>` tag publishes the blk.probe tool's release
-# tarballs: bin/blk.probe and LICENSE, one for darwin-arm64 and one for
-# linux-x86_64, each with a .sha256 and a build-provenance attestation,
+# tarballs: bin/blk.probe and LICENSE, one each for darwin-arm64,
+# linux-x86_64 and linux-arm64 (#207), each with a .sha256 and a build-provenance attestation,
 # attached to the GitHub release for the tag. Nothing is published to
 # crates.io -- the tool is consumed as the tarballs.
 #
@@ -19,11 +19,11 @@ name: release blk.probe
 # held to exactly what a pull request is held to; and the tarball is written
 # and checked by the same crates/blk-probe/scripts/package.sh and
 # check-package.sh ci.yml's `blk-probe-package` legs run on every pull
-# request, for the same two platforms -- so the first run of this workflow is
+# request, for the same three platforms -- so the first run of this workflow is
 # not the first time the packaging ran on either.
 #
 # crates/blk-probe/tests/scripts/test-release-platforms.sh fails a pull request
-# in which this workflow stops packaging, attesting or attaching either
+# in which this workflow stops packaging, attesting or attaching any
 # platform (rust-blk-probe#45: its first release shipped darwin-arm64 alone).
 #
 # Verify a downloaded tarball with:
@@ -91,6 +91,10 @@ jobs:
             runner: macos-latest
           - platform: linux-x86_64
             runner: ubuntu-latest
+          # The aarch64 harness guest and a Raspberry Pi (#207). Native, so
+          # check-package.sh runs the binary's --version before it is attached.
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -162,7 +166,7 @@ jobs:
           VERSION: ${{ needs.verify-tag.outputs.version }}
         run: |
           set -euo pipefail
-          for platform in darwin-arm64 linux-x86_64; do
+          for platform in darwin-arm64 linux-x86_64 linux-arm64; do
             tarball="rust-blk-probe-$VERSION-$platform.tar.gz"
             if [ ! -f "$tarball" ] || [ ! -f "$tarball.sha256" ]; then
               echo "::error::no $tarball with its .sha256; found: $(ls -A | tr '\n' ' ')"
@@ -171,8 +175,8 @@ jobs:
             shasum -a 256 -c "$tarball.sha256"
           done
           count="$(ls -1 ./*.tar.gz | wc -l)"
-          if [ "$count" -ne 2 ]; then
-            echo "::error::expected 2 tarballs, one per package leg, found $count: $(ls -A | tr '\n' ' ')"
+          if [ "$count" -ne 3 ]; then
+            echo "::error::expected 3 tarballs, one per package leg, found $count: $(ls -A | tr '\n' ' ')"
             exit 1
           fi
 
