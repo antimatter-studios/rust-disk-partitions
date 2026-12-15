@@ -178,12 +178,11 @@ gh attestation verify rust-blk-probe-<version>-<platform>.tar.gz \
 | crate | from |
 |---|---|
 | `rust-disk-partitions` | this workspace's root, by path |
-| `rust-fs-core` | the checkout beside the repository, by path |
+| `rust-fs-core` | crates.io |
 | `rust-img-qcow2`, `rust-img-vhd`, `rust-img-vhdx`, `rust-img-vmdk` | crates.io |
 
-The image readers depend on `rust-fs-core` from crates.io, and the
-workspace's `[patch.crates-io]` points them at the same checkout, so the
-binary links one copy of its C entry points.
+The image readers and both workspace crates use the same published
+`rust-fs-core`, so the binary links one copy of its C entry points.
 
 The filesystem sniff is the library's. XFS, Btrfs and EROFS were recognised
 here, by a `superblock.rs` of this crate's own, until #150 moved those rules

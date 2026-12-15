@@ -40,10 +40,3 @@ path = "fuzz_targets/spliced.rs"
 test = false
 doc = false
 bench = false
-
-# ONE rust-fs-core, as in the workspace this crate is excluded from (#150):
-# the image readers depend on it from crates.io, the tool and the library on
-# the checkout beside the repository, and both halves of the `fs_core_*` C
-# entry points have to come from the same one.
-[patch.crates-io]
-rust-fs-core = { path = "../../../../rust-fs-core" }
