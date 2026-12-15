@@ -9,6 +9,57 @@ pull request; a release gathers them into a section here.
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-15
+
+### Added
+
+- **LUKS volumes are recognised, and LUKS2 ones open read-only.**
+  `luks::probe` reads a LUKS1 or LUKS2 header without a passphrase,
+  recovering a LUKS2 header from its secondary copy when the primary is
+  damaged or wiped. `luks::unlock` opens a LUKS2 volume with its
+  passphrase (Argon2id, Argon2i or PBKDF2 keyslots, `aes-xts-plain64`
+  data with 512 to 4096-byte sectors) and serves the decrypted data as a
+  `BlockRead`, never writing to the source. LUKS1, other ciphers,
+  integrity protection and volumes mid-reencryption are refused by name.
+- **`container::detect` names LUKS volumes.** `Container::Luks1` and
+  `Container::Luks2` carry the volume UUID; an `md` member or an LVM2
+  physical volume still wins over a LUKS header in its data, and a LUKS
+  header with no valid copy is `ContainerError::Luks`.
+
+- **A crate that depends on this one alone can implement `BlockRead` and
+  `BlockDevice`** (#200). `fs_core` is re-exported, so the `Result` and `Error`
+  those traits name are `disk_partitions::fs_core::Result` and
+  `disk_partitions::fs_core::Error`. Without it a consumer had to depend on the
+  exact `rust-fs-core` version this crate uses. `rust-fs-core`'s types are part
+  of this crate's public interface: moving to a `rust-fs-core` that breaks them
+  is a breaking change here too.
+
+### Changed
+
+- **The XFS, Btrfs and EROFS sniff checks the superblock's own fields, not
+  only its magic.** XFS needs block and sector sizes that agree with their
+  stored logarithms and at least one allocation group, Btrfs a `bytenr` naming
+  64 KiB (the primary copy, not a mirror), and EROFS a block size from 512
+  bytes to 64 KiB; eight right bytes inside some other structure are
+  `Unknown`. The rules are the blk.probe tool's, moved into `sniff.rs` with
+  the tool (#150), and its oracle holds them to `blkid -p` over images each
+  format's own mkfs wrote.
+- **The repository is a Cargo workspace.** The library stays at the root and
+  is its only default member, so its dependencies, build and publish are
+  unchanged; the `blk.probe` command-line tool, formerly the rust-blk-probe
+  repository, is the second member at `crates/blk-probe` (#150).
+
+- **Pull requests run a quick CI profile; the merge queue runs the full pipeline.**
+  A pull request runs the three-OS unit matrix, fmt and the script tests, and
+  semver. The merge queue, a manual dispatch, a workflow call, a push to main
+  and any unknown event also run the release-profile suite and the oracle job
+  against sgdisk, sfdisk, blkid, partx, mdadm and LVM, with every floor and
+  budget unchanged. `ci-ok` remains the one required check and now fails on a
+  missing or invalid plan, a missing job, and any skip the plan did not ask
+  for, held to an event and result truth table in `tests/scripts`.
+
+- The library and `blk.probe` share published `rust-fs-core` 0.5.2 with the image readers, so consumers of those versions can link them together.
+
 ## [0.7.1] — 2026-10-13
 
 ### Added
@@ -687,7 +738,8 @@ this release.
 
 - Initial release: MBR and GPT partition-table probing.
 
-[Unreleased]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.6.0...v0.6.1
