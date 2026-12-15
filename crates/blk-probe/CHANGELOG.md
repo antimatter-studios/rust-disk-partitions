@@ -13,6 +13,12 @@ the rust-disk-partitions workspace, released on `blk-probe-v<version>` tags.
 
 ## [Unreleased]
 
+## [0.2.2] — 2026-12-19
+
+### Changed
+
+- The probe and its image readers use the same published `rust-fs-core` 0.5.2 release.
+
 ## [0.2.1] — 2026-12-17
 
 ### Added
@@ -230,6 +236,7 @@ release, with build provenance. Nothing is published to crates.io.
   content silently instead of erroring.
 
 [Unreleased]: https://github.com/antimatter-studios/rust-disk-partitions/commits/main/crates/blk-probe
+[0.2.2]: https://github.com/antimatter-studios/rust-disk-partitions/releases/tag/blk-probe-v0.2.2
 [0.2.1]: https://github.com/antimatter-studios/rust-disk-partitions/releases/tag/blk-probe-v0.2.1
 [0.2.0]: https://github.com/antimatter-studios/rust-disk-partitions/releases/tag/blk-probe-v0.2.0
 [0.1.2]: https://github.com/antimatter-studios/rust-blk-probe/compare/v0.1.0...v0.1.2
