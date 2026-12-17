@@ -157,8 +157,9 @@ repository has to know them.
 A `blk-probe-v<version>` tag publishes one tarball per platform on the GitHub
 release (`.github/workflows/release-blk-probe.yml`; the library's own tags are
 plain `v<version>`) --
-`rust-blk-probe-<version>-darwin-arm64.tar.gz` and
-`rust-blk-probe-<version>-linux-x86_64.tar.gz` -- each with a `.sha256` beside
+`rust-blk-probe-<version>-darwin-arm64.tar.gz`,
+`rust-blk-probe-<version>-linux-x86_64.tar.gz` and
+`rust-blk-probe-<version>-linux-arm64.tar.gz` -- each with a `.sha256` beside
 it and a build-provenance attestation, and each laid out the same:
 
 ```
