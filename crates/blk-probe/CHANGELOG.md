@@ -13,6 +13,15 @@ the rust-disk-partitions workspace, released on `blk-probe-v<version>` tags.
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-17
+
+### Added
+
+- **A linux-arm64 tarball.** A `blk-probe-v*` release attaches
+  `rust-blk-probe-<version>-linux-arm64.tar.gz` and its `.sha256`, built and
+  checked on an arm64 Linux runner, so `blk.probe` installs in an aarch64
+  guest and on a Raspberry Pi.
+
 ## [0.2.0] — 2026-10-23
 
 ### Added
@@ -221,6 +230,7 @@ release, with build provenance. Nothing is published to crates.io.
   content silently instead of erroring.
 
 [Unreleased]: https://github.com/antimatter-studios/rust-disk-partitions/commits/main/crates/blk-probe
+[0.2.1]: https://github.com/antimatter-studios/rust-disk-partitions/releases/tag/blk-probe-v0.2.1
 [0.2.0]: https://github.com/antimatter-studios/rust-disk-partitions/releases/tag/blk-probe-v0.2.0
 [0.1.2]: https://github.com/antimatter-studios/rust-blk-probe/compare/v0.1.0...v0.1.2
 [0.1.1]: https://github.com/antimatter-studios/rust-blk-probe/compare/v0.1.0...v0.1.2
