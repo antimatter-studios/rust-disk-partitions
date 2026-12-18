@@ -106,10 +106,17 @@ fn fs_core_versions_declared(text: &str) -> Vec<String> {
         .filter(|line| !line.starts_with('#'))
     {
         if line.contains("rust-fs-core") {
-            if let Some(after) = line.split_once("version = \"") {
-                if let Some(version) = after.1.split('"').next().and_then(fs_core_version) {
-                    versions.push(version);
-                }
+            let version = line
+                .split_once("version = \"")
+                .and_then(|after| after.1.split('"').next())
+                .or_else(|| {
+                    line.split_once("rust-fs-core")
+                        .and_then(|after| after.1.split_once('='))
+                        .map(|(_, value)| value)
+                })
+                .and_then(fs_core_version);
+            if let Some(version) = version {
+                versions.push(version);
             }
         }
         if let Some(after) = line.split_once("FS_CORE_REF:") {
@@ -165,13 +172,14 @@ fn every_declaration_of_the_am_fs_core_pin_names_the_same_version() {
 #[test]
 fn fs_core_pin_reader_finds_each_spelling_without_counting_comments_or_variables() {
     let declarations = "rust-fs-core = { path = \"../rust-fs-core\", version = \"0.2.13\" }\n\
+rust-fs-core = \"0.2.13\"\n\
 FS_CORE_REF: v0.2.13\n\
 run: git clone --branch v0.2.13 https://example.test/rust-fs-core.git\n\
 run: git clone --branch \"$FS_CORE_REF\" https://example.test/rust-fs-core.git\n\
 # run: git clone --branch v0.2.10 https://example.test/rust-fs-core.git\n";
     assert_eq!(
         fs_core_versions_declared(declarations),
-        vec!["0.2.13", "0.2.13", "0.2.13"]
+        vec!["0.2.13", "0.2.13", "0.2.13", "0.2.13"]
     );
 }
 
