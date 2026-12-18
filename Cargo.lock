@@ -483,51 +483,63 @@ dependencies = [
 
 [[package]]
 name = "rust-fs-core"
-version = "0.3.12"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a8d5109c3aff2e9fbeedd31aee4a10c618f38b9fc09a000b35c707a92b8c2aaf"
 dependencies = [
  "clap",
  "clap_complete",
  "clap_mangen",
+ "same-file",
+ "serde",
+ "serde_json",
+ "sha2",
+ "signal-hook",
+ "xattr",
 ]
 
 [[package]]
 name = "rust-img-qcow2"
-version = "0.6.1"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f270cd662d4963790f51a014dc9cd976b069e7f4745f6cc6cce835b66963408"
+checksum = "7e63c45180ec503b45510b544c6af73cf01233c8312774afc319016db04d9ce3"
 dependencies = [
  "flate2",
  "rust-fs-core",
  "ruzstd",
+ "serde",
 ]
 
 [[package]]
 name = "rust-img-vhd"
-version = "0.6.1"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3892b4d3bd16dfa6e04bab1daecfc0ecae257335a6f8d8deb1d63e1ca6457806"
+checksum = "0335e5b818bd91fa2b8a7bef93e883190e8dd577a8a4d127c59bb0ec59fb55a1"
 dependencies = [
  "rust-fs-core",
+ "serde",
 ]
 
 [[package]]
 name = "rust-img-vhdx"
-version = "0.6.1"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a5ea444fc6eaad5b6bdae2c823b7a1d1a546ef6ed3ee82696b544f8a586938c"
+checksum = "5cab7f609ea1c50de087d4870e0ea1362614d21f47eff96f183a163842851cc8"
 dependencies = [
  "crc32c",
  "rust-fs-core",
+ "serde",
 ]
 
 [[package]]
 name = "rust-img-vmdk"
-version = "0.5.1"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6104807c477d30292ba610c209b4f2d3f12a823cbf45eace5ff61567e3bf9b28"
+checksum = "42ad1d2d68d646487a4b181c121bbe4b49f54c91bc4b5f6b1b7d805edbe3b8cf"
 dependencies = [
  "flate2",
  "rust-fs-core",
+ "serde",
 ]
 
 [[package]]
@@ -565,6 +577,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7c1c839d570d835527c9a5e4db7cb2198683a988cb9d7293fc8674e6bd58fc8"
 dependencies = [
  "twox-hash",
+]
+
+[[package]]
+name = "same-file"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
+dependencies = [
+ "winapi-util",
 ]
 
 [[package]]
@@ -663,6 +684,26 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+]
+
+[[package]]
+name = "signal-hook"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
+name = "signal-hook-registry"
+version = "1.4.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
+dependencies = [
+ "errno",
+ "libc",
 ]
 
 [[package]]
@@ -797,6 +838,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "winapi-util"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+dependencies = [
+ "windows-sys",
+]
+
+[[package]]
 name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -816,6 +866,16 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+
+[[package]]
+name = "xattr"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
+dependencies = [
+ "libc",
+ "rustix",
+]
 
 [[package]]
 name = "xts-mode"

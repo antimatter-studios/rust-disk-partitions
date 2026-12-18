@@ -48,9 +48,8 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 # IEEE 802.3 CRC32 — required for GPT header / partition-array validation.
 crc32fast = "1"
-# Block-device trait surface (BlockRead + FileDevice). Local path dep until
-# both crates publish; flip to a published version on the first release.
-rust-fs-core = { path = "../rust-fs-core", version = "0.3.12" }
+# Block-device traits and the C ABI shared with the image readers.
+rust-fs-core = "0.5.2"
 # LUKS2 (src/luks.rs): the key derivation, the keyslot and data ciphers,
 # the header checksum and the JSON metadata. All MIT/Apache-2.0, pure
 # Rust, and unconditional: unlocking is part of the library, not a feature.
@@ -132,15 +131,6 @@ required-features = ["oracle"]
 [[test]]
 name = "oracle_luks"
 required-features = ["oracle"]
-
-# ONE rust-fs-core FOR THE WHOLE GRAPH. The image readers the tool links
-# depend on rust-fs-core from crates.io; this library and the tool use the
-# checkout beside the repository. Without the patch cargo builds both, and
-# the tool's link carries two copies of every `#[no_mangle]` fs_core_* entry
-# point. A patch is a workspace setting and never reaches a consumer of the
-# published library.
-[patch.crates-io]
-rust-fs-core = { path = "../rust-fs-core" }
 
 [profile.release]
 lto = true
