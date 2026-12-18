@@ -363,6 +363,12 @@ const MIB: u64 = 1024 * 1024;
 /// The sizes are each mkfs's floor, rounded up. EROFS is built from a
 /// directory rather than formatted in place, so its size is only the room it
 /// is given inside a partition.
+///
+/// bcachefs is not here because `blkid` has no bcachefs superblock probe, so
+/// it cannot report `TYPE=bcachefs`. The tool's bcachefs mapping is already
+/// cross-validated against a real `bcachefs format` window by
+/// `the_sniffer_agrees_with_the_tool_that_made_each_window` in this
+/// workspace's `tests/fuzz_decoders.rs`.
 const WRITTEN_HERE: &[(&str, &str, u64)] = &[
     ("xfs", "xfsprogs", 320 * MIB),
     ("btrfs", "btrfs-progs", 128 * MIB),
