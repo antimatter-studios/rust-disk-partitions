@@ -38,16 +38,9 @@ path = "src/main.rs"
 # deciding what was built was Cargo.lock; a requirement that understates its
 # lock is the shape github-guard's `rust-deps-pinned` catches.
 #
-# THE IMAGE READERS COME FROM CRATES.IO; THE TWO CRATES OF THIS REPOSITORY'S
-# OWN FAMILY DO NOT. This crate is a member of the rust-disk-partitions
-# workspace (#150), so the partition library is the one at the repository's
-# root, by path, and a change to its sniff is tested through this tool in the
-# same pull request. rust-fs-core is the path checkout beside the repository,
-# the same one the library builds against. The four readers depend on
-# rust-fs-core from the registry, and the workspace root's `[patch.crates-io]`
-# points them at that same checkout: their `#[no_mangle]` C entry points and
-# this crate's `extern "C"` calls have to land in ONE rust-fs-core, or the link
-# carries two copies of every `fs_core_*` symbol.
+# The partition library is the workspace root, by path. The image readers,
+# the library and this tool use the same published rust-fs-core so the link
+# has one copy of the fs_core_* C entry points.
 #
 # rust-fs-core's `cli` FEATURE IS ON FOR ONE THING: `blk.probe --version`
 # prints the family's identifying line through `fs_core::cli::version`, the
@@ -56,9 +49,9 @@ path = "src/main.rs"
 # stderr, exit 2 for a usage error -- is not used, because this tool's exit
 # codes are a published contract of their own.
 [dependencies]
-rust-fs-core = { path = "../../../rust-fs-core", version = "0.3.12", features = ["cli"] }
-rust-img-qcow2 = "0.6.1"
-rust-img-vhd = "0.6.1"
-rust-img-vhdx = "0.6.1"
-rust-img-vmdk = "0.5.1"
+rust-fs-core = { version = "0.5.2", features = ["cli"] }
+rust-img-qcow2 = "0.7.0"
+rust-img-vhd = "0.7.0"
+rust-img-vhdx = "0.7.0"
+rust-img-vmdk = "0.6.0"
 rust-disk-partitions = { path = "../..", version = "0.7.1" }
