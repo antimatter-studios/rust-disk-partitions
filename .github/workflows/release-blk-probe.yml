@@ -44,7 +44,7 @@ permissions:
 env:
   # The rust-fs-core tag the package legs clone, the same one ci.yml's jobs
   # do; tests/ci_profile.rs holds every declaration of it to one version.
-  FS_CORE_REF: v0.3.12
+  FS_CORE_REF: v0.5.2
 
 jobs:
   # A tag that disagrees with the tool's Cargo.toml would publish a tarball
