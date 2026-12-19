@@ -1,6 +1,6 @@
 [package]
 name = "rust-blk-probe"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/antimatter-studios/rust-disk-partitions"
@@ -54,4 +54,4 @@ rust-img-qcow2 = "0.7.0"
 rust-img-vhd = "0.7.0"
 rust-img-vhdx = "0.7.0"
 rust-img-vmdk = "0.6.0"
-rust-disk-partitions = { path = "../..", version = "0.7.1" }
+rust-disk-partitions = { path = "../..", version = "0.8.0" }
