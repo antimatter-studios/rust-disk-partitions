@@ -78,7 +78,7 @@ run bash "$TIER" over-lines over-lines 5 100000 -- bash "$SUITE" 40 12 0
     && ok "a tier over its LINE budget exits 65" \
     || fail "over the line budget gave status $rc:"$'\n'"$out"
 run bash "$TIER" over-bytes over-bytes 100000 200 -- bash "$SUITE" 40 12 0
-[ "$rc" -eq 65 ] && grep -q 'bytes (budget 200)' <<<"$out" \
+[ "$rc" -eq 65 ] && grep -q 'bytes (budget 200, fails above 220)' <<<"$out" \
     && ok "a tier over its BYTE budget exits 65" \
     || fail "over the byte budget gave status $rc:"$'\n'"$out"
 
