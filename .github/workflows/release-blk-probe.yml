@@ -187,12 +187,17 @@ jobs:
       # The release body is this version's section of the TOOL'S CHANGELOG,
       # crates/blk-probe/CHANGELOG.md, whose headings are plain versions; the
       # tag's `blk-probe-` prefix is this repository's, not the changelog's.
+      # Extract it here: agent-skills' changelog-notes action reads the
+      # repository root's CHANGELOG.md regardless of `path:`, which has no
+      # blk.probe version section (#218).
       - name: the release notes are this version's CHANGELOG section
-        uses: antimatter-studios/agent-skills/.github/actions/changelog-notes@ed0b96812c5908478dcd84543debf4d5f8bf87e3
-        with:
-          tag: v${{ needs.verify-tag.outputs.version }}
-          path: crates/blk-probe
-          output-file: ${{ runner.temp }}/release-notes.md
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash crates/blk-probe/scripts/changelog-notes.sh \
+            crates/blk-probe/CHANGELOG.md "$VERSION" "$RUNNER_TEMP/release-notes.md"
       # Idempotent: a re-run of a tag whose upload succeeded replaces the
       # assets rather than failing on them.
       - name: attach the tarballs to the GitHub release
