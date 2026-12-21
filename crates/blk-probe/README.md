@@ -41,7 +41,7 @@ runs what was staged.
 
 ```
 blk.probe <path>
-blk.probe <path> --container=qcow2|vhd|vhdx|vmdk
+blk.probe <path> --container=qcow2|vhd|vhdx|vmdk|raw
 blk.probe --version
 ```
 
@@ -52,7 +52,10 @@ with. It probes nothing, wherever it appears on the line.
 With `--container` omitted the container kind is auto-detected from the magic
 at offset 0, or from the trailing 512-byte footer for fixed VHDs. If nothing
 is recognised the file is treated as a raw disk image, which is correct for
-whole-disk `.img` / `.dd` dumps.
+whole-disk `.img` / `.dd` dumps. Use `--container=raw` to skip auto-detection
+and force a raw disk image when auto-detection would choose a container, for
+example because the first bytes or a trailing VHD footer match a container
+signature.
 
 Exit codes:
 

@@ -9,12 +9,15 @@
 //!
 //! Usage:
 //!   blk.probe <path>
-//!   blk.probe <path> --container=qcow2|vhd|vhdx|vmdk
+//!   blk.probe <path> --container=qcow2|vhd|vhdx|vmdk|raw
 //!
 //! When `--container` is omitted, container kind is auto-detected from
 //! the magic at offset 0 (or the trailing 512-byte footer for fixed
 //! VHDs). If no container is recognised the file is treated as a raw
 //! disk image (which is correct for whole-disk `.img` / `.dd` dumps).
+//! `--container=raw` skips auto-detection and forces a raw disk image, which
+//! is useful when auto-detection would choose a container because the first
+//! bytes or a trailing VHD footer match a container signature.
 //!
 //! Exit codes:
 //!   0  — JSON written to stdout

@@ -15,8 +15,13 @@
 //!
 //! Usage:
 //!   blk.probe <path>
-//!   blk.probe <path> --container=qcow2|vhd|vhdx|vmdk
+//!   blk.probe <path> --container=qcow2|vhd|vhdx|vmdk|raw
 //!   blk.probe --version
+//!
+//! `--container=raw` skips container auto-detection and treats the file as a
+//! raw disk image. It is useful when auto-detection would choose a container,
+//! for example because the first bytes or a trailing VHD footer match a
+//! container signature.
 //!
 //! `--version` prints `blk.probe (rust-blk-probe) <version>`, the line every
 //! tool in the family answers with, and probes nothing (#47).
@@ -36,7 +41,7 @@
 use blk_probe::{probe_path, Container, ProbeError};
 use fs_core::cli::{version, Family};
 
-const USAGE: &str = "usage: blk.probe <path> [--container=qcow2|vhd|vhdx|vmdk] | --version";
+const USAGE: &str = "usage: blk.probe <path> [--container=qcow2|vhd|vhdx|vmdk|raw] | --version";
 
 /// The name a person types; the cargo target is `blk_probe` only because
 /// cargo refuses a dot (see Cargo.toml).
