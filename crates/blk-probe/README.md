@@ -66,6 +66,11 @@ Exit codes:
 | 2 | file open / container layer error |
 | 3 | partition probe error — the table could not be read |
 
+A non-UTF-8 path argument is not supported: it is rejected as an argument
+error, exit 1 with one `blk.probe:` diagnostic on stderr and nothing on
+stdout, never a panic. `--version` and `-h` / `--help` still answer and exit
+0 when another argument on the line is not valid UTF-8.
+
 A disk with **no** partition table is not exit 3. That is a normal answer,
 described below, and it exits 0. Exit 3 is the opposite case: a table is
 there and `blk.probe` could not read it — a CRC mismatch, a truncated
