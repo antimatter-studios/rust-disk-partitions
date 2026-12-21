@@ -40,6 +40,7 @@
 
 use blk_probe::{probe_path, Container, ProbeError};
 use fs_core::cli::{version, Family};
+use std::ffi::OsStr;
 
 const USAGE: &str = "usage: blk.probe <path> [--container=qcow2|vhd|vhdx|vmdk|raw] | --version";
 
@@ -73,21 +74,47 @@ fn die(code: i32, msg: &str) -> ! {
     std::process::exit(code);
 }
 
+/// Show an argument's bytes without assuming they are UTF-8, so a non-UTF-8
+/// path can be named in a diagnostic instead of panicking on it (#221).
+fn show_argument(arg: &OsStr) -> String {
+    arg.as_encoded_bytes().escape_ascii().to_string()
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // `args_os`, not `args`: on Unix a path is arbitrary bytes, and
+    // `std::env::args()` panics on one that is not valid UTF-8, before
+    // `--version` or help is even considered (#221).
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     // Anywhere on the line, and before anything else is looked at, so a
     // version check never depends on a device being there.
-    if args.iter().any(|a| a == "--version") {
+    if args.iter().any(|a| a == OsStr::new("--version")) {
         println!("{}", version::line(&FAMILY, TOOL));
         std::process::exit(0);
     }
-    if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
+    if args.is_empty()
+        || args
+            .iter()
+            .any(|a| a == OsStr::new("-h") || a == OsStr::new("--help"))
+    {
         println!("{USAGE}");
         std::process::exit(0);
     }
     let mut path: Option<String> = None;
     let mut explicit: Option<Container> = None;
-    for a in &args {
+    for arg in &args {
+        let Some(a) = arg.to_str() else {
+            if path.is_none() {
+                die(
+                    EXIT_ARG_ERROR,
+                    &format!("path is not valid UTF-8: {}", show_argument(arg)),
+                );
+            } else {
+                die(
+                    EXIT_ARG_ERROR,
+                    &format!("unexpected positional: {}", show_argument(arg)),
+                );
+            }
+        };
         if let Some(rest) = a.strip_prefix("--container=") {
             match Container::parse(rest) {
                 Some(c) => explicit = Some(c),
@@ -96,7 +123,7 @@ fn main() {
         } else if a.starts_with("--") {
             die(EXIT_ARG_ERROR, &format!("unknown flag: {a}\n{USAGE}"));
         } else if path.is_none() {
-            path = Some(a.clone());
+            path = Some(a.to_owned());
         } else {
             die(EXIT_ARG_ERROR, &format!("unexpected positional: {a}"));
         }
