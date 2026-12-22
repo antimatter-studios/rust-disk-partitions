@@ -86,6 +86,11 @@ serde_json = "1"
 tempfile = "3"
 toml = "1.1.5"
 
+# Finds `cl` and its environment through the Visual Studio installer, for the
+# C header and link checks in tests/c_abi.rs. MIT/Apache-2.0, dev-only.
+[target.'cfg(target_env = "msvc")'.dev-dependencies]
+cc = "1"
+
 # THE ORACLE IS BEHIND A FEATURE BECAUSE IT NEEDS TOOLS THE MATRIX
 # DOES NOT HAVE.
 #
