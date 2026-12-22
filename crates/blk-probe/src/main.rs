@@ -120,7 +120,10 @@ fn main() {
                 Some(c) => explicit = Some(c),
                 None => die(EXIT_ARG_ERROR, &format!("unknown container kind: {rest}")),
             }
-        } else if a.starts_with("--") {
+        } else if a.starts_with('-') && a != "-" {
+            // Any option, whether `--name` or `-x`, is a flag rather than a
+            // positional path. A lone `-` stays a path while `-h` and help
+            // were already answered above.
             die(EXIT_ARG_ERROR, &format!("unknown flag: {a}\n{USAGE}"));
         } else if path.is_none() {
             path = Some(a.to_owned());
