@@ -252,6 +252,18 @@ tasks:
       - '../rust-fs-core/scripts/tier.sh "test (oracle lvm)" oracle-lvm 50 3550 -- cargo test --locked --quiet --features oracle --test oracle_lvm -- --nocapture'
       - 'bash ../rust-fs-core/scripts/test-floor.sh oracle-lvm 3'
 
+  test:oracle-volumes:
+    desc: Every md array and LVM volume found from the disks alone, against the kernel
+    # Needs both `sudo scripts/make-md-oracle.sh tmp/md-oracle` and
+    # `sudo scripts/make-lvm-oracle.sh tmp/lvm-oracle` first; the test fails
+    # naming the missing one otherwise.
+    cmds:
+      - 'cargo test --locked --features oracle --test oracle_volumes --no-run'
+      # Budget: the starting row of a new tier, the same 40 / 3000 as the
+      # other small oracles; one summary line per test.
+      - '../rust-fs-core/scripts/tier.sh "test (oracle volumes)" oracle-volumes 40 3000 -- cargo test --locked --quiet --features oracle --test oracle_volumes -- --nocapture'
+      - 'bash ../rust-fs-core/scripts/test-floor.sh oracle-volumes 7'
+
   test:oracle-luks:
     desc: LUKS2 volumes unlocked by this crate against the kernel's dm-crypt
     # Builds the volumes first: scripts/make-luks-oracle.sh needs root,

@@ -146,6 +146,12 @@ required-features = ["oracle"]
 name = "oracle_lvm"
 required-features = ["oracle"]
 
+# The one entry point, `volumes::scan`, over the images both scripts above
+# made: disks in, the kernel's bytes of every array and volume out.
+[[test]]
+name = "oracle_volumes"
+required-features = ["oracle"]
+
 # LUKS2 volumes against the kernel's dm-crypt plaintext. Built by
 # scripts/make-luks-oracle.sh as root first (cryptsetup, mkfs.ext4); the
 # target fails rather than skips when they are absent.
