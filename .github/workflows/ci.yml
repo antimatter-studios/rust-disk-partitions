@@ -14,6 +14,18 @@ on:
   workflow_dispatch:
   workflow_call:
 
+# A newer push to a pull request cancels its older run, which answers for a
+# commit nobody will merge and holds places in the queue for hosted runners.
+# Every other run is a group of its own, so nothing cancels or replaces it:
+# GitHub keeps one waiting run per group, even with cancelling off. That covers
+# a push, the merge queue, a manual run, a tag's call from
+# release-blk-probe.yml, and the run of a pull request titled "red:", which is
+# the evidence that its test fails.
+# tests/scripts/test-superseded-runs.sh holds this.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && !startsWith(github.event.pull_request.title, 'red:') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !startsWith(github.event.pull_request.title, 'red:') }}
+
 env:
   CARGO_TERM_COLOR: always
 
