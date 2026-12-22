@@ -405,6 +405,130 @@ fn the_nested_build_follows_the_target_and_profile_of_the_test_binary() {
     }
 }
 
+/// A target directory under a fresh temporary directory, tagged the way
+/// cargo tags its own.
+fn tagged_target_dir() -> (tempfile::TempDir, PathBuf) {
+    let root = tempfile::tempdir().expect("temp dir");
+    let target = root.path().join("tgt");
+    fs::create_dir_all(&target).expect("create the target directory");
+    fs::write(
+        target.join("CACHEDIR.TAG"),
+        "Signature: 8a477f597d28d172789f06886806bc55",
+    )
+    .expect("write CACHEDIR.TAG");
+    (root, target)
+}
+
+/// Cargo 1.100 puts a test binary at
+/// `<target>/[<triple>/]<profile>/build/<package>/<hash>/out/<name>`; the
+/// paths here are the ones it printed. Read as the older `deps/` layout,
+/// the package name is a target triple no compiler builds for (#228).
+#[test]
+fn the_nested_build_reads_the_per_package_build_layout() {
+    let (_root, target) = tagged_target_dir();
+    let t = target.to_string_lossy().into_owned();
+    let unit = "build/rust-disk-partitions/d4b53688b2dea406/out/c_abi-d4b53688b2dea406";
+    for (profile_dir, args) in [
+        ("debug", vec![]),
+        ("release", vec!["--release"]),
+        ("ci-fast", vec!["--profile", "ci-fast"]),
+        (
+            "x86_64-unknown-linux-gnu/debug",
+            vec!["--target", "x86_64-unknown-linux-gnu"],
+        ),
+        (
+            "aarch64-apple-darwin/release",
+            vec!["--target", "aarch64-apple-darwin", "--release"],
+        ),
+    ] {
+        let exe = target.join(profile_dir).join(unit);
+        let mut expected = vec!["--target-dir", t.as_str()];
+        expected.extend(args);
+        let (got_args, got_archive) = nested_build(&exe);
+        assert_eq!(got_args, expected, "{exe:?}");
+        assert_eq!(
+            got_archive,
+            target.join(profile_dir).join("libdisk_partitions.a"),
+            "{exe:?}"
+        );
+    }
+}
+
+/// A guess at an unknown layout is how the link check stopped running
+/// without a failure (#228), so a path that is neither layout panics.
+#[test]
+fn a_test_binary_path_in_neither_layout_is_a_failure() {
+    let (root, target) = tagged_target_dir();
+    let accepted: Vec<_> = [
+        target.join("debug/c_abi-1"),
+        target.join("debug/examples/c_abi-1"),
+        target.join("debug/build/rust-disk-partitions/0123/c_abi-1"),
+        target.join("debug/other/rust-disk-partitions/0123/out/c_abi-1"),
+        // Two directories between the target directory and the profile.
+        target.join("one/two/debug/deps/c_abi-1"),
+        // No CACHEDIR.TAG, so nothing says which directory is the target's.
+        root.path().join("untagged/debug/deps/c_abi-1"),
+    ]
+    .into_iter()
+    .filter_map(|exe| {
+        std::panic::catch_unwind(|| nested_build(&exe))
+            .ok()
+            .map(|read_as| (exe, read_as))
+    })
+    .collect();
+    assert!(
+        accepted.is_empty(),
+        "paths in no known layout were given a build: {accepted:#?}"
+    );
+}
+
+/// The link check itself, run from a target directory for a triple this
+/// machine has no compiler for, must fail and name that triple.
+///
+/// This same binary is hard-linked there rather than copied: a copy that is
+/// executed while another test thread is forking can be refused as busy.
+#[cfg(not(target_os = "windows"))]
+#[test]
+fn the_link_check_fails_when_no_compiler_builds_for_the_target() {
+    let triple = "riscv32imc-unknown-none-elf";
+    let exe = std::env::current_exe().expect("test executable path");
+    let root = tempfile::tempdir_in(exe.parent().expect("directory of the test executable"))
+        .expect("temp dir beside the test executable");
+    let deps = root.path().join(triple).join("debug/deps");
+    fs::create_dir_all(&deps).expect("create the deps directory");
+    fs::write(
+        root.path().join("CACHEDIR.TAG"),
+        "Signature: 8a477f597d28d172789f06886806bc55",
+    )
+    .expect("write CACHEDIR.TAG");
+    let linked = deps.join("c_abi-1");
+    fs::hard_link(&exe, &linked).expect("hard-link the test executable");
+
+    let output = Command::new(&linked)
+        .args([
+            "--exact",
+            "c_header_functions_link_against_the_built_library",
+        ])
+        .env_remove(format!("CC_{triple}"))
+        .env_remove(format!("CC_{}", triple.replace('-', "_")))
+        .env_remove("TARGET_CC")
+        .output()
+        .expect("run the link check");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !output.status.success(),
+        "the link check passed with no compiler for {triple}:\n{text}"
+    );
+    assert!(
+        text.contains(&format!("no C compiler for {triple}")),
+        "the link check failed without naming the compiler it needs:\n{text}"
+    );
+}
+
 #[test]
 fn c_header_functions_link_against_the_built_library() {
     if cfg!(target_os = "windows") {
