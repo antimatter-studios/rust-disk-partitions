@@ -319,7 +319,12 @@ fn the_declaration_scan_reads_declarations_and_not_comments() {
 /// The `cargo build` arguments that reproduce the build of the test binary
 /// at `exe`, and where that build puts `libdisk_partitions.a`.
 ///
-/// The binary is at `<target-dir>/[<triple>/]<profile-dir>/deps/<name>`.
+/// The binary is at `<target-dir>/[<triple>/]<profile-dir>/deps/<name>`,
+/// or, from newer cargos (seen with 1.100.1), at
+/// `<target-dir>/[<triple>/]<profile-dir>/build/<package>/<hash>/out/<name>`.
+/// Any other path panics: guessing at one is how the link check came to
+/// pass without linking (#228).
+///
 /// Forwarding `--release` alone put the archive somewhere else under
 /// `cargo test --target <triple>` or `--profile <custom>`, and the check
 /// failed with a correct ABI (Greptile on #111). The target directory is
@@ -327,15 +332,37 @@ fn the_declaration_scan_reads_declarations_and_not_comments() {
 /// profile is a target triple; and the profile directory is `debug` for
 /// the dev profile, `release` for release, or the custom profile's name.
 fn nested_build(exe: &Path) -> (Vec<String>, PathBuf) {
-    let profile_dir = exe
-        .parent()
-        .and_then(Path::parent)
-        .expect("<profile-dir> above deps/");
-    let above = profile_dir.parent().expect("a directory above the profile");
-    let (target_dir, triple) = if above.join("CACHEDIR.TAG").exists() {
+    let named = |dir: &Path, name: &str| dir.file_name().is_some_and(|n| n == name);
+    let tagged = |dir: &&Path| dir.join("CACHEDIR.TAG").exists();
+    let unrecognised = || -> ! {
+        panic!(
+            "{} is in no cargo build layout this test knows, so it cannot tell which \
+             library to link: teach nested_build in tests/c_abi.rs the new layout",
+            exe.display()
+        )
+    };
+    let holder = exe.parent().unwrap_or_else(|| unrecognised());
+    let profile_dir = if named(holder, "deps") {
+        holder.parent()
+    } else if named(holder, "out") {
+        // out/ <- <hash>/ <- <package>/ <- build/ <- <profile-dir>/
+        holder
+            .ancestors()
+            .nth(3)
+            .filter(|dir| named(dir, "build"))
+            .and_then(Path::parent)
+    } else {
+        None
+    }
+    .unwrap_or_else(|| unrecognised());
+    let above = profile_dir.parent().unwrap_or_else(|| unrecognised());
+    let (target_dir, triple) = if tagged(&above) {
         (above, None)
     } else {
-        let root = above.parent().expect("a target directory above the triple");
+        let root = above
+            .parent()
+            .filter(tagged)
+            .unwrap_or_else(|| unrecognised());
         (root, above.file_name().and_then(|n| n.to_str()))
     };
     let mut args = vec![
@@ -550,31 +577,21 @@ fn c_header_functions_link_against_the_built_library() {
         .and_then(|i| build_args.get(i + 1))
         .cloned();
 
+    // No compiler is a failure, never an early return: a check that did not
+    // link reads exactly like one that did (#228). A `--target` build needs a
+    // compiler for that target, because linking a host object against a
+    // foreign archive fails for a reason that has nothing to do with the ABI
+    // (Greptile on #111).
     let cc = match &triple {
-        None => find_c_compiler(),
-        Some(triple) => match target_c_compiler(triple) {
-            Some(cc) => Some(cc),
-            None => {
-                // A `--target` build with no C compiler for that target:
-                // linking a host object against a foreign archive fails
-                // for a reason that has nothing to do with the ABI
-                // (Greptile on #111). Not a CI failure either -- cross
-                // runs set `CC_<triple>` when they want this check.
-                eprintln!(
-                    "no C compiler for {triple} (set CC_{} or TARGET_CC); skipping C link check",
-                    triple.replace('-', "_")
-                );
-                return;
-            }
-        },
-    };
-    let Some(cc) = cc else {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "no C compiler found in CI — the C ABI link check would have been skipped"
-        );
-        eprintln!("no C compiler found (tried $CC, cc, clang, gcc); skipping C link check");
-        return;
+        None => find_c_compiler().unwrap_or_else(|| {
+            panic!("no C compiler found (tried $CC, cc, clang, gcc): install one or set CC")
+        }),
+        Some(triple) => target_c_compiler(triple).unwrap_or_else(|| {
+            panic!(
+                "no C compiler for {triple}: install one and set CC_{} or TARGET_CC",
+                triple.replace('-', "_")
+            )
+        }),
     };
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut build = Command::new(&cargo);
