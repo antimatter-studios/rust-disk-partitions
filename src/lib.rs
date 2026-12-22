@@ -115,6 +115,7 @@ pub mod md;
 pub mod mutation;
 pub mod probe;
 pub mod sniff;
+pub mod volumes;
 
 pub use error::{Error, Result};
 pub use mutation::{PartitionRef, PartitionSet, PartitionTypeId};

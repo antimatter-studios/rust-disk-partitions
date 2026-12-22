@@ -182,6 +182,20 @@ pub struct MdSuperblock {
     pub feature_map: u32,
 }
 
+impl MdSuperblock {
+    /// The slot this member fills in an array of `raid_disks` slots whose
+    /// newest event count is `newest`, or `None` when assembly sets it
+    /// aside: a spare, a failed member, one behind the newest, or one only
+    /// partly recovered.
+    pub(crate) fn usable_slot(&self, newest: u64, raid_disks: u32) -> Option<u32> {
+        let MdRole::Active(slot) = self.role else {
+            return None;
+        };
+        let current = self.events >= newest && self.feature_map & FEATURE_RECOVERY_OFFSET == 0;
+        (current && slot < raid_disks).then_some(slot)
+    }
+}
+
 /// Why a set of members could not be read as an array.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -914,15 +928,9 @@ impl<R: BlockRead> MdArray<R> {
         let level = lead.level;
         let mut slots: Vec<Option<Member<R>>> = (0..n).map(|_| None).collect();
         for (_, dev, sb) in found {
-            let MdRole::Active(slot) = sb.role else {
+            let Some(slot) = sb.usable_slot(newest, n) else {
                 continue;
             };
-            if sb.events < newest || sb.feature_map & FEATURE_RECOVERY_OFFSET != 0 {
-                continue;
-            }
-            if slot >= n {
-                continue;
-            }
             let entry = &mut slots[slot as usize];
             if entry.is_some() {
                 return Err(MdError::DuplicateRole { slot });
@@ -1117,6 +1125,22 @@ impl<R: BlockRead> MdArray<R> {
     /// Whether every slot holds a usable member.
     pub fn is_degraded(&self) -> bool {
         self.present() < self.slots.len()
+    }
+
+    /// For a linear array, whose members lie end to end: each member in
+    /// slot order, the byte its data starts at and how many bytes it holds.
+    /// `None` at every other level.
+    pub(crate) fn end_to_end(&self) -> Option<Vec<(&R, u64, u64)>> {
+        if self.level != LEVEL_LINEAR {
+            return None;
+        }
+        self.zones
+            .iter()
+            .map(|z| {
+                let m = self.slots[z.slots[0]].as_ref()?;
+                Some((&m.dev, m.data_offset, z.len))
+            })
+            .collect()
     }
 
     fn read_member(&self, slot: usize, off: u64, buf: &mut [u8]) -> fs_core::Result<bool> {
