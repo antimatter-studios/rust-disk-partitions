@@ -49,7 +49,9 @@ crate-type = ["staticlib", "rlib"]
 # IEEE 802.3 CRC32 — required for GPT header / partition-array validation.
 crc32fast = "1"
 # Block-device traits and the C ABI shared with the image readers.
-rust-fs-core = "0.5.2"
+# Its C ABI (`fs_core::ffi`) is turned on by this crate's own `ffi` feature,
+# never on this line (rust-fs-core#641).
+rust-fs-core = "0.7.1"
 # LUKS2 (src/luks.rs): the key derivation, the keyslot and data ciphers,
 # the header checksum and the JSON metadata. All MIT/Apache-2.0, pure
 # Rust, and unconditional: unlocking is part of the library, not a feature.
@@ -110,7 +112,21 @@ cc = "1"
 # tools)` in .github/workflows/ci.yml, which apt-installs gdisk and
 # util-linux first -- runs every test in it or fails.
 [features]
-oracle = []
+# The C ABI: `disk_partitions::capi`, and rust-fs-core's `fs_core::ffi` under
+# it. OFF BY DEFAULT, because every function in both is `#[no_mangle]`: two
+# versions of either in one link define each symbol twice, so a Rust consumer
+# must not inherit them. The static library a C caller links is built with it
+# (`chore staticlib`), and so is every test tier. tests/ffi_is_opt_in.rs
+# holds the arrangement.
+ffi = ["rust-fs-core/ffi"]
+# The md and LVM oracles read through the C ABI as well, so this asks for it.
+oracle = ["ffi"]
+
+# The C header against the Rust structs and the built library: nothing in it
+# means anything without the C ABI.
+[[test]]
+name = "c_abi"
+required-features = ["ffi"]
 
 [[test]]
 name = "oracle_tools"

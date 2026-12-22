@@ -2469,6 +2469,7 @@ fn an_mbr_disk_reports_its_source_as_mbr() {
 }
 
 /// The C ABI probes with the backup consulted and hands the source over.
+#[cfg(feature = "ffi")]
 #[test]
 fn the_c_abi_recovers_from_the_backup_and_reports_the_source() {
     use disk_partitions::capi::*;

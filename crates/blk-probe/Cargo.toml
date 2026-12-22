@@ -48,10 +48,14 @@ path = "src/main.rs"
 # (#47). The rest of that module -- multi-call dispatch, JSON errors on
 # stderr, exit 2 for a usage error -- is not used, because this tool's exit
 # codes are a published contract of their own.
+#
+# `ffi` IS ON BECAUSE THIS TOOL CALLS THE C ABI: it opens every image and walks
+# every table through the `extern "C"` functions of the library, the readers
+# and core. It is a program at the end of the link, so nothing inherits them.
 [dependencies]
-rust-fs-core = { version = "0.5.2", features = ["cli"] }
-rust-img-qcow2 = "0.7.0"
-rust-img-vhd = "0.7.0"
-rust-img-vhdx = "0.7.0"
-rust-img-vmdk = "0.6.0"
-rust-disk-partitions = { path = "../..", version = "0.8.0" }
+rust-fs-core = { version = "0.7.1", features = ["cli", "ffi"] }
+rust-img-qcow2 = "0.8.0"
+rust-img-vhd = "0.8.0"
+rust-img-vhdx = "0.8.0"
+rust-img-vmdk = "0.7.0"
+rust-disk-partitions = { path = "../..", version = "0.8.0", features = ["ffi"] }

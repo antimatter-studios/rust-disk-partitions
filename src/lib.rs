@@ -102,6 +102,7 @@ pub mod gpt_layout {
 /// Declared twice before, in `mbr` and `mutation`.
 pub const MBR_LBA_MAX: u64 = 0xFFFF_FFFF;
 
+#[cfg(feature = "ffi")]
 pub mod capi;
 pub mod container;
 pub mod error;

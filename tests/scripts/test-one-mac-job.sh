@@ -24,9 +24,9 @@ steps = {s.get("name"): s for s in job.get("steps") or []}
 if (steps.get("ready to check") or {}).get("id") != "ready":
     faults.append("no step says the job is ready")
 CHECKS = {
-    "build": ["cargo build --locked --all-targets"],
-    "test": ["-- cargo test --locked --all-targets", "test-floor.sh debug 258"],
-    "clippy": ["cargo clippy --locked --all-targets -- -D warnings"],
+    "build": ["cargo build --locked --all-targets --features ffi"],
+    "test": ["-- cargo test --locked --all-targets --features ffi", "test-floor.sh debug 258"],
+    "clippy": ["cargo clippy --locked --all-targets --features ffi -- -D warnings"],
     "build blk-probe": ["cargo test --locked -p rust-blk-probe --all-targets --no-run"],
     "build blk-probe (release)": ["cargo test --locked --release -p rust-blk-probe --all-targets --no-run"],
     "test blk-probe (debug)": ["-- cargo test --locked -p rust-blk-probe --all-targets", "test-floor.sh blk-probe-debug 51"],
@@ -74,9 +74,9 @@ PY
     tried=$((tried + 1))
 done <<'BREAKS'
 a second job asks for a Mac|ALL os: [ubuntu-latest, windows-latest] => os: [ubuntu-latest, macos-latest]
-the tests are gone|-- cargo test --locked --all-targets => -- true
+the tests are gone|-- cargo test --locked --all-targets --features ffi => -- true
 the floor is gone|test-floor.sh debug 258 => test-floor.sh debug 0
-the lint is gone|cargo clippy --locked --all-targets => true
+the lint is gone|cargo clippy --locked --all-targets --features ffi => true
 blk-probe's debug tests are gone|-- cargo test --locked -p rust-blk-probe => -- true
 blk-probe's release tests are gone|-- cargo test --locked --release -p rust-blk-probe => -- true
 blk-probe's lint is gone|cargo clippy --locked -p rust-blk-probe => true

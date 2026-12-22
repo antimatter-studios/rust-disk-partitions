@@ -12,7 +12,7 @@ env:
   CARGO_TERM_COLOR: always
   # The rust-fs-core tag both jobs clone. Stated once so a bump cannot give
   # the test and publish jobs different siblings (#87).
-  FS_CORE_REF: v0.5.2
+  FS_CORE_REF: v0.7.1
 
 jobs:
   test:
@@ -40,8 +40,8 @@ jobs:
             exit 1
           fi
 
-      - run: cargo test --locked --all-targets
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --all-targets --features ffi
+      - run: cargo clippy --locked --all-targets --features ffi -- -D warnings
 
   publish:
     name: publish to crates.io

@@ -1,5 +1,5 @@
 #[test]
-fn the_workspace_uses_one_published_core_on_the_05_line() {
+fn the_workspace_uses_one_published_core_on_the_07_line() {
     let lock = include_str!("../Cargo.lock")
         .parse::<toml::Table>()
         .expect("parse Cargo.lock");
@@ -17,8 +17,8 @@ fn the_workspace_uses_one_published_core_on_the_05_line() {
     let core = cores[0];
     let version = core["version"].as_str().expect("core version");
     assert!(
-        version.starts_with("0.5."),
-        "expected core 0.5.x, got {version}"
+        version.starts_with("0.7."),
+        "expected core 0.7.x, got {version}"
     );
     assert_eq!(
         core.get("source").and_then(toml::Value::as_str),

@@ -266,6 +266,7 @@ fn the_committed_image_is_the_4kn_disk_sfdisk_recorded() {
 /// arrives there as a bare error code with no message is a refusal
 /// nobody can act on -- and "unsupported sector size" and "corrupt
 /// table" demand opposite responses from a user.
+#[cfg(feature = "ffi")]
 #[test]
 fn the_c_abi_refuses_a_4kn_disk_and_says_why() {
     use disk_partitions::capi::*;

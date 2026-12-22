@@ -34,6 +34,7 @@
 //! the crate works while doing nothing for a consumer who has to fill
 //! the field in regardless.
 
+#[cfg(feature = "ffi")]
 use disk_partitions::capi::PartitionInfo;
 use disk_partitions::mutation::PartitionSet;
 use disk_partitions::{Partition, PartitionKind, TableKind};
@@ -122,6 +123,7 @@ fn partition_set_has_exactly_the_fields_the_changelog_documents() {
 /// itself, and about the consumer that builds a `PartitionInfo` by hand
 /// (`rust-blk-probe` does), for whom a new field is a compile error
 /// rather than a padding change.
+#[cfg(feature = "ffi")]
 #[test]
 fn partition_info_has_exactly_the_fields_the_header_declares() {
     let info = PartitionInfo {

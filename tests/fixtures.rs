@@ -1007,6 +1007,7 @@ fn swap_is_sniffed_through_sniff_at_every_page_size_classify_probes() {
 }
 
 /// Sniff a whole device through the C ABI with a declared size.
+#[cfg(feature = "ffi")]
 fn sniff_device_declaring(dev: Bytes, declared: u64) -> i32 {
     let handle = fs_core::ffi::FsCoreDevice::into_handle(Arc::new(dev));
     let rc = unsafe { disk_partitions::capi::partitions_sniff_device(handle, declared) };
@@ -1026,6 +1027,7 @@ fn sniff_device_declaring(dev: Bytes, declared: u64) -> i32 {
 /// NTFS answer. What is refused is the one inconclusive shape — nothing
 /// recognised, in a window the declared size cut short of bytes the
 /// device actually has.
+#[cfg(feature = "ffi")]
 #[test]
 fn sniff_device_does_not_report_unknown_for_a_window_the_declared_size_cut_short() {
     const DEVICE: usize = 1024 * 1024;
@@ -1189,6 +1191,7 @@ fn a_gpt_entry_running_into_the_backup_table_is_reported() {
 /// the entry on LBA 1..33 is 16,896 bytes starting at 512 — the GPT
 /// header and the whole entry array — and a consumer handed it and told
 /// to format destroys the very table that described it.
+#[cfg(feature = "ffi")]
 #[test]
 fn the_c_abi_reports_issues_and_refuses_a_slice_for_a_broken_entry() {
     use disk_partitions::capi::*;
@@ -1228,6 +1231,7 @@ fn the_c_abi_reports_issues_and_refuses_a_slice_for_a_broken_entry() {
 }
 
 /// A slice is still handed out for an entry that breaks nothing.
+#[cfg(feature = "ffi")]
 #[test]
 fn the_c_abi_still_opens_a_slice_for_a_sound_entry() {
     use disk_partitions::capi::*;
@@ -1950,6 +1954,7 @@ fn a_device_that_states_no_size_does_not_make_every_partition_absent() {
 /// `partitions_open_slice` handed out a device clamped to what is
 /// there, several layers away from the number the caller sized its
 /// buffer with.
+#[cfg(feature = "ffi")]
 #[test]
 fn the_c_abi_reports_both_lengths_and_the_slice_is_the_second_one() {
     use disk_partitions::capi::*;
