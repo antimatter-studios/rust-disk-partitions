@@ -667,3 +667,117 @@ fn c_header_functions_link_against_the_built_library() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Runs one test of this binary in a process of its own, and returns whether
+/// it passed and everything it printed.
+fn run_alone(test: &str, configure: impl FnOnce(&mut Command)) -> (bool, String) {
+    let exe = std::env::current_exe().expect("test executable path");
+    let mut command = Command::new(exe);
+    command.args(["--exact", test]);
+    configure(&mut command);
+    let output = command
+        .output()
+        .unwrap_or_else(|e| panic!("run {test}: {e}"));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        text.contains("running 1 test"),
+        "{test} did not run:\n{text}"
+    );
+    (output.status.success(), text)
+}
+
+/// With no C compiler neither check can run, so both fail on every system,
+/// in CI or not, and say what to install (#231).
+#[test]
+fn the_c_checks_fail_when_there_is_no_c_compiler() {
+    let nothing = tempfile::tempdir().expect("temp dir");
+    let install = if cfg!(target_env = "msvc") {
+        "Visual Studio Build Tools"
+    } else if cfg!(target_os = "macos") {
+        "xcode-select --install"
+    } else {
+        "gcc or clang"
+    };
+    // A `CC` that does not run is how a machine with no compiler is imitated
+    // everywhere. MSVC's is found through the Visual Studio installer and not
+    // through PATH, so emptying PATH alone hides only the others.
+    let mut settings = vec![Some("no-such-c-compiler")];
+    if !cfg!(target_env = "msvc") {
+        settings.push(None);
+    }
+    let mut wrong = Vec::new();
+    for test in [
+        "c_header_matches_rust_struct",
+        "c_header_functions_link_against_the_built_library",
+    ] {
+        for cc in &settings {
+            let (passed, text) = run_alone(test, |command| {
+                command.env("PATH", nothing.path()).env_remove("CI");
+                for (name, _) in std::env::vars_os() {
+                    let name = name.to_string_lossy().into_owned();
+                    if name.starts_with("CC_") || name == "TARGET_CC" || name == "HOST_CC" {
+                        command.env_remove(name);
+                    }
+                }
+                match cc {
+                    Some(cc) => command.env("CC", cc),
+                    None => command.env_remove("CC"),
+                };
+            });
+            if passed || !text.contains("no C compiler") || !text.contains(install) {
+                wrong.push(format!("{test} with CC={cc:?}: passed={passed}\n{text}"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "with no C compiler these did not fail naming what to install ({install}):\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// The link check, given a header that declares a function the library does
+/// not export, must fail at the link. A check that returns before linking
+/// passes here, which is what it did on Windows (#231).
+#[test]
+fn a_declaration_the_library_does_not_export_fails_the_link_check() {
+    // Under the repository, so the build the check starts from here still
+    // finds Cargo.toml above it.
+    let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+    fs::create_dir_all(&scratch).expect("create tmp/");
+    let dir = tempfile::tempdir_in(&scratch).expect("temp dir under tmp/");
+    let include = dir.path().join("include");
+    fs::create_dir(&include).expect("create include/");
+    let header =
+        fs::read_to_string("include/disk_partitions.h").expect("read include/disk_partitions.h");
+    fs::write(
+        include.join("disk_partitions.h"),
+        format!("{header}\nint32_t partitions_not_exported(void);\n"),
+    )
+    .expect("write the altered header");
+
+    let (passed, text) = run_alone(
+        "c_header_functions_link_against_the_built_library",
+        |command| {
+            command.current_dir(dir.path());
+        },
+    );
+    assert!(
+        !passed,
+        "the link check passed a header declaring a function the library lacks:\n{text}"
+    );
+    // The linker's own complaint, beside the list of names the check prints.
+    let complaint = text.lines().any(|line| {
+        line.contains("partitions_not_exported")
+            && (line.contains("undefined") || line.contains("unresolved external symbol"))
+            || line.contains("\"_partitions_not_exported\", referenced from")
+    });
+    assert!(
+        complaint,
+        "the link check failed, but not because the linker missed the function:\n{text}"
+    );
+}
