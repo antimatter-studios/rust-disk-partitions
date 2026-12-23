@@ -23,10 +23,11 @@
 //! declaration the archive does not export is a link error here rather
 //! than in a consumer's build (#35).
 
+use std::ffi::OsString;
 use std::fs;
 use std::mem::{align_of, offset_of, size_of};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use disk_partitions::capi::PartitionInfo;
 
@@ -98,7 +99,9 @@ fn generate_assertions() -> String {
     c
 }
 
-/// First C compiler that answers `--version`. `CC` wins if it is set.
+/// First C compiler that answers `--version`. `CC` wins if it is set, and is
+/// then the only one tried: a `CC` that does not run is not replaced by a
+/// compiler nobody asked for.
 fn find_c_compiler() -> Option<String> {
     let answers = |cmd: &str| {
         Command::new(cmd)
@@ -108,8 +111,8 @@ fn find_c_compiler() -> Option<String> {
             .unwrap_or(false)
     };
     if let Ok(cc) = std::env::var("CC") {
-        if !cc.is_empty() && answers(&cc) {
-            return Some(cc);
+        if !cc.is_empty() {
+            return answers(&cc).then_some(cc);
         }
     }
     ["cc", "clang", "gcc"]
@@ -174,6 +177,179 @@ fn compiler_builds_for(machine: &str, triple: &str) -> bool {
         && environment(machine) == environment(triple)
 }
 
+/// What to install when there is no C compiler, on the system this runs on.
+const INSTALL_A_COMPILER: &str = if cfg!(target_env = "msvc") {
+    "install the Visual Studio Build Tools with the \"Desktop development with C++\" \
+     workload, or set CC to cl or clang-cl"
+} else if cfg!(target_os = "macos") {
+    "install the command line tools with `xcode-select --install`, or set CC"
+} else {
+    "install gcc or clang, or set CC"
+};
+
+/// A C compiler, and how it is spoken to.
+struct CCompiler {
+    program: PathBuf,
+    args: Vec<OsString>,
+    env: Vec<(OsString, OsString)>,
+    /// Takes `cl`'s options rather than `cc`'s.
+    msvc: bool,
+}
+
+impl CCompiler {
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command
+            .args(&self.args)
+            .envs(self.env.iter().map(|(name, value)| (name, value)));
+        command
+    }
+
+    /// Compiles `source` to `object`, with the headers in `include`.
+    fn compile(&self, source: &Path, include: &Path, object: &Path) -> Output {
+        let mut command = self.command();
+        if self.msvc {
+            command
+                .args(["/std:c11", "/utf-8", "/c"])
+                .arg(joined("/I", include))
+                .arg(joined("/Fo:", object))
+                .arg(source);
+        } else {
+            command
+                .args(["-std=c11", "-c"])
+                .arg(source)
+                .arg("-I")
+                .arg(include)
+                .arg("-o")
+                .arg(object);
+        }
+        self.run(command)
+    }
+
+    /// Links `object` against `archive` and the platform libraries `native`,
+    /// which rustc names in the form this target's linker takes.
+    fn link(&self, object: &Path, archive: &Path, native: &[String], program: &Path) -> Output {
+        let mut command = self.command();
+        command.arg(object).arg(archive);
+        if self.msvc {
+            command
+                .arg(joined("/Fe:", program))
+                .arg("/link")
+                .args(native);
+        } else {
+            command.args(native).arg("-o").arg(program);
+        }
+        self.run(command)
+    }
+
+    fn run(&self, mut command: Command) -> Output {
+        command
+            .output()
+            .unwrap_or_else(|e| panic!("failed to run {}: {e}", self.program.display()))
+    }
+}
+
+/// `option` and `path` as one argument, the way `cl` takes them.
+fn joined(option: &str, path: &Path) -> OsString {
+    let mut argument = OsString::from(option);
+    argument.push(path);
+    argument
+}
+
+/// Everything a tool printed. `cl` and `link` report errors on stdout.
+fn printed(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+/// The C compiler for `triple`, or for the machine itself when the test
+/// binary was built with no `--target`. Having none is a failure, never an
+/// early return: a check that did not run reads exactly like one that did
+/// (#228, #231).
+fn c_compiler(triple: Option<&str>) -> CCompiler {
+    if cfg!(target_env = "msvc") {
+        return msvc_c_compiler(triple);
+    }
+    let program = match triple {
+        None => find_c_compiler().unwrap_or_else(|| {
+            panic!("no C compiler found (tried $CC, or cc, clang, gcc): {INSTALL_A_COMPILER}")
+        }),
+        Some(triple) => target_c_compiler(triple).unwrap_or_else(|| {
+            panic!(
+                "no C compiler for {triple}: install one and set CC_{} or TARGET_CC",
+                triple.replace('-', "_")
+            )
+        }),
+    };
+    CCompiler {
+        program: program.into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        msvc: false,
+    }
+}
+
+/// `cl`, with the `INCLUDE`, `LIB` and `PATH` it needs, found the way every
+/// build script finds it: cc-rs asks the Visual Studio installer, so this
+/// works outside a developer prompt.
+#[cfg(target_env = "msvc")]
+fn msvc_c_compiler(triple: Option<&str>) -> CCompiler {
+    let own = match std::env::consts::ARCH {
+        "x86" => "i686-pc-windows-msvc".to_owned(),
+        arch => format!("{arch}-pc-windows-msvc"),
+    };
+    let triple = triple.unwrap_or(&own);
+    let tool = cc::Build::new()
+        .cargo_metadata(false)
+        .cargo_warnings(false)
+        .host(&own)
+        .target(triple)
+        .opt_level(0)
+        .debug(false)
+        .try_get_compiler()
+        .unwrap_or_else(|e| panic!("no C compiler for {triple} ({e}): {INSTALL_A_COMPILER}"));
+    if let Err(e) = tool.to_command().arg("/?").output() {
+        panic!(
+            "no C compiler for {triple}: {} does not run ({e}): {INSTALL_A_COMPILER}",
+            tool.path().display()
+        );
+    }
+    assert!(
+        tool.is_like_msvc(),
+        "{} does not take cl's options, so it cannot link an MSVC library here: \
+         {INSTALL_A_COMPILER}",
+        tool.path().display()
+    );
+    CCompiler {
+        program: tool.path().to_owned(),
+        args: tool.args().to_vec(),
+        env: tool
+            .get_envs()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect(),
+        msvc: true,
+    }
+}
+
+#[cfg(not(target_env = "msvc"))]
+fn msvc_c_compiler(_triple: Option<&str>) -> CCompiler {
+    unreachable!("only an MSVC build asks for the MSVC compiler")
+}
+
+/// The platform libraries rustc says a C program linking the static library
+/// needs, from the output of a build run with `--print native-static-libs`.
+fn native_static_libs(build_output: &str) -> Vec<String> {
+    build_output
+        .lines()
+        .filter_map(|line| line.split_once("native-static-libs:"))
+        .flat_map(|(_, libraries)| libraries.split_whitespace())
+        .map(str::to_owned)
+        .collect()
+}
+
 #[test]
 fn a_host_compiler_is_used_for_a_target_only_when_it_builds_for_it() {
     for (machine, triple, same) in [
@@ -213,18 +389,7 @@ fn a_host_compiler_is_used_for_a_target_only_when_it_builds_for_it() {
 
 #[test]
 fn c_header_matches_rust_struct() {
-    let Some(cc) = find_c_compiler() else {
-        // A developer without a C compiler should not get a red suite, but a
-        // CI run that quietly skips this is a guard that has stopped
-        // guarding. The Windows runner is exempt because a POSIX-named C
-        // compiler is not a given there.
-        assert!(
-            std::env::var_os("CI").is_none() || cfg!(target_os = "windows"),
-            "no C compiler found in CI — the C ABI header check would have been skipped"
-        );
-        eprintln!("no C compiler found (tried $CC, cc, clang, gcc); skipping C ABI check");
-        return;
-    };
+    let cc = c_compiler(None);
 
     let dir = tempfile::tempdir().expect("temp dir");
     let include = dir.path();
@@ -242,23 +407,14 @@ fn c_header_matches_rust_struct() {
     let source = include.join("abi_check.c");
     fs::write(&source, generate_assertions()).expect("write abi_check.c");
 
-    let output = Command::new(&cc)
-        .arg("-std=c11")
-        .arg("-c")
-        .arg(&source)
-        .arg("-I")
-        .arg(include)
-        .arg("-o")
-        .arg(include.join("abi_check.o"))
-        .output()
-        .unwrap_or_else(|e| panic!("failed to run {cc}: {e}"));
-
+    let output = cc.compile(&source, include, &include.join("abi_check.o"));
     assert!(
         output.status.success(),
         "include/disk_partitions.h disagrees with the Rust #[repr(C)] structs in src/capi.rs.\n\
-         Compiler: {cc}\n\
+         Compiler: {}\n\
          {}",
-        String::from_utf8_lossy(&output.stderr)
+        cc.program.display(),
+        printed(&output)
     );
 }
 
@@ -558,44 +714,34 @@ fn the_link_check_fails_when_no_compiler_builds_for_the_target() {
 
 #[test]
 fn c_header_functions_link_against_the_built_library() {
-    if cfg!(target_os = "windows") {
-        // The archive is `partitions.lib` for an MSVC linker there; the
-        // POSIX link below is not the question that runner can answer.
-        eprintln!("skipping the C link check on Windows");
-        return;
-    }
     // `cargo test` builds the library as an rlib for the tests and does
     // not produce the staticlib, so build it here -- every time, so the
     // archive linked is this tree's and not a stale one left behind -- into
     // the same target directory, for the same target and profile, that
     // built this test binary.
     let exe = std::env::current_exe().expect("test executable path");
-    let (build_args, archive) = nested_build(&exe);
+    let (build_args, mut archive) = nested_build(&exe);
+    if cfg!(target_env = "msvc") {
+        archive.set_file_name("disk_partitions.lib");
+    }
     let triple = build_args
         .iter()
         .position(|a| a == "--target")
         .and_then(|i| build_args.get(i + 1))
         .cloned();
 
-    // No compiler is a failure, never an early return: a check that did not
-    // link reads exactly like one that did (#228). A `--target` build needs a
-    // compiler for that target, because linking a host object against a
-    // foreign archive fails for a reason that has nothing to do with the ABI
-    // (Greptile on #111).
-    let cc = match &triple {
-        None => find_c_compiler().unwrap_or_else(|| {
-            panic!("no C compiler found (tried $CC, cc, clang, gcc): install one or set CC")
-        }),
-        Some(triple) => target_c_compiler(triple).unwrap_or_else(|| {
-            panic!(
-                "no C compiler for {triple}: install one and set CC_{} or TARGET_CC",
-                triple.replace('-', "_")
-            )
-        }),
-    };
+    // A `--target` build needs a compiler for that target, because linking a
+    // host object against a foreign archive fails for a reason that has
+    // nothing to do with the ABI (Greptile on #111).
+    let cc = c_compiler(triple.as_deref());
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut build = Command::new(&cargo);
-    build.args(["build", "--locked", "--lib"]).args(&build_args);
+    // `rustc` rather than `build`, to be told what the archive needs from the
+    // platform. No colour: CI sets CARGO_TERM_COLOR, and the answer is read.
+    build
+        .args(["rustc", "--locked", "--lib", "--color", "never"])
+        .args(&build_args)
+        .args(["--", "--print", "native-static-libs"]);
     let built = build
         .output()
         .unwrap_or_else(|e| panic!("failed to run {cargo}: {e}"));
@@ -604,6 +750,7 @@ fn c_header_functions_link_against_the_built_library() {
         "building the staticlib failed:\n{}",
         String::from_utf8_lossy(&built.stderr)
     );
+    let native = native_static_libs(&printed(&built));
     assert!(
         archive.exists(),
         "{} does not exist: the staticlib this test links against was not built",
@@ -644,26 +791,135 @@ fn c_header_functions_link_against_the_built_library() {
     let source = include.join("link_check.c");
     fs::write(&source, c).expect("write link_check.c");
 
-    let mut link = Command::new(&cc);
-    link.arg("-std=c11")
-        .arg("-I")
-        .arg(include)
-        .arg(&source)
-        .arg(&archive)
-        .arg("-o")
-        .arg(include.join("link_check"));
-    if cfg!(target_os = "linux") {
-        // What a Rust staticlib needs from the platform on glibc.
-        link.args(["-lpthread", "-ldl", "-lm"]);
-    }
-    let output = link
-        .output()
-        .unwrap_or_else(|e| panic!("failed to run {cc}: {e}"));
+    let object = include.join("link_check.o");
+    let compiled = cc.compile(&source, include, &object);
+    assert!(
+        compiled.status.success(),
+        "a C program including include/disk_partitions.h does not compile.\nCompiler: {}\n{}",
+        cc.program.display(),
+        printed(&compiled)
+    );
+    let output = cc.link(&object, &archive, &native, &include.join("link_check.exe"));
     assert!(
         output.status.success(),
         "a C program referencing every function include/disk_partitions.h declares \
-         ({functions:?}) does not link against {}.\nCompiler: {cc}\n{}",
+         ({functions:?}) does not link against {} and {native:?}.\nCompiler: {}\n{}",
         archive.display(),
+        cc.program.display(),
+        printed(&output)
+    );
+}
+
+/// Runs one test of this binary in a process of its own, and returns whether
+/// it passed and everything it printed.
+fn run_alone(test: &str, configure: impl FnOnce(&mut Command)) -> (bool, String) {
+    let exe = std::env::current_exe().expect("test executable path");
+    let mut command = Command::new(exe);
+    command.args(["--exact", test]);
+    configure(&mut command);
+    let output = command
+        .output()
+        .unwrap_or_else(|e| panic!("run {test}: {e}"));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        text.contains("running 1 test"),
+        "{test} did not run:\n{text}"
+    );
+    (output.status.success(), text)
+}
+
+/// With no C compiler neither check can run, so both fail on every system,
+/// in CI or not, and say what to install (#231).
+#[test]
+fn the_c_checks_fail_when_there_is_no_c_compiler() {
+    let nothing = tempfile::tempdir().expect("temp dir");
+    let install = if cfg!(target_env = "msvc") {
+        "Visual Studio Build Tools"
+    } else if cfg!(target_os = "macos") {
+        "xcode-select --install"
+    } else {
+        "gcc or clang"
+    };
+    // A `CC` that does not run is how a machine with no compiler is imitated
+    // everywhere. MSVC's is found through the Visual Studio installer and not
+    // through PATH, so emptying PATH alone hides only the others.
+    let mut settings = vec![Some("no-such-c-compiler")];
+    if !cfg!(target_env = "msvc") {
+        settings.push(None);
+    }
+    let mut wrong = Vec::new();
+    for test in [
+        "c_header_matches_rust_struct",
+        "c_header_functions_link_against_the_built_library",
+    ] {
+        for cc in &settings {
+            let (passed, text) = run_alone(test, |command| {
+                command.env("PATH", nothing.path()).env_remove("CI");
+                for (name, _) in std::env::vars_os() {
+                    let name = name.to_string_lossy().into_owned();
+                    if name.starts_with("CC_") || name == "TARGET_CC" || name == "HOST_CC" {
+                        command.env_remove(name);
+                    }
+                }
+                match cc {
+                    Some(cc) => command.env("CC", cc),
+                    None => command.env_remove("CC"),
+                };
+            });
+            if passed || !text.contains("no C compiler") || !text.contains(install) {
+                wrong.push(format!("{test} with CC={cc:?}: passed={passed}\n{text}"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "with no C compiler these did not fail naming what to install ({install}):\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// The link check, given a header that declares a function the library does
+/// not export, must fail at the link. A check that returns before linking
+/// passes here, which is what it did on Windows (#231).
+#[test]
+fn a_declaration_the_library_does_not_export_fails_the_link_check() {
+    // Under the repository, so the build the check starts from here still
+    // finds Cargo.toml above it.
+    let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+    fs::create_dir_all(&scratch).expect("create tmp/");
+    let dir = tempfile::tempdir_in(&scratch).expect("temp dir under tmp/");
+    let include = dir.path().join("include");
+    fs::create_dir(&include).expect("create include/");
+    let header =
+        fs::read_to_string("include/disk_partitions.h").expect("read include/disk_partitions.h");
+    fs::write(
+        include.join("disk_partitions.h"),
+        format!("{header}\nint32_t partitions_not_exported(void);\n"),
+    )
+    .expect("write the altered header");
+
+    let (passed, text) = run_alone(
+        "c_header_functions_link_against_the_built_library",
+        |command| {
+            command.current_dir(dir.path());
+        },
+    );
+    assert!(
+        !passed,
+        "the link check passed a header declaring a function the library lacks:\n{text}"
+    );
+    // The linker's own complaint, beside the list of names the check prints.
+    let complaint = text.lines().any(|line| {
+        line.contains("partitions_not_exported")
+            && (line.contains("undefined") || line.contains("unresolved external symbol"))
+            || line.contains("\"_partitions_not_exported\", referenced from")
+    });
+    assert!(
+        complaint,
+        "the link check failed, but not because the linker missed the function:\n{text}"
     );
 }
