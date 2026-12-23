@@ -319,7 +319,12 @@ fn the_declaration_scan_reads_declarations_and_not_comments() {
 /// The `cargo build` arguments that reproduce the build of the test binary
 /// at `exe`, and where that build puts `libdisk_partitions.a`.
 ///
-/// The binary is at `<target-dir>/[<triple>/]<profile-dir>/deps/<name>`.
+/// The binary is at `<target-dir>/[<triple>/]<profile-dir>/deps/<name>`,
+/// or, from newer cargos (seen with 1.100.1), at
+/// `<target-dir>/[<triple>/]<profile-dir>/build/<package>/<hash>/out/<name>`.
+/// Any other path panics: guessing at one is how the link check came to
+/// pass without linking (#228).
+///
 /// Forwarding `--release` alone put the archive somewhere else under
 /// `cargo test --target <triple>` or `--profile <custom>`, and the check
 /// failed with a correct ABI (Greptile on #111). The target directory is
@@ -327,15 +332,37 @@ fn the_declaration_scan_reads_declarations_and_not_comments() {
 /// profile is a target triple; and the profile directory is `debug` for
 /// the dev profile, `release` for release, or the custom profile's name.
 fn nested_build(exe: &Path) -> (Vec<String>, PathBuf) {
-    let profile_dir = exe
-        .parent()
-        .and_then(Path::parent)
-        .expect("<profile-dir> above deps/");
-    let above = profile_dir.parent().expect("a directory above the profile");
-    let (target_dir, triple) = if above.join("CACHEDIR.TAG").exists() {
+    let named = |dir: &Path, name: &str| dir.file_name().is_some_and(|n| n == name);
+    let tagged = |dir: &&Path| dir.join("CACHEDIR.TAG").exists();
+    let unrecognised = || -> ! {
+        panic!(
+            "{} is in no cargo build layout this test knows, so it cannot tell which \
+             library to link: teach nested_build in tests/c_abi.rs the new layout",
+            exe.display()
+        )
+    };
+    let holder = exe.parent().unwrap_or_else(|| unrecognised());
+    let profile_dir = if named(holder, "deps") {
+        holder.parent()
+    } else if named(holder, "out") {
+        // out/ <- <hash>/ <- <package>/ <- build/ <- <profile-dir>/
+        holder
+            .ancestors()
+            .nth(3)
+            .filter(|dir| named(dir, "build"))
+            .and_then(Path::parent)
+    } else {
+        None
+    }
+    .unwrap_or_else(|| unrecognised());
+    let above = profile_dir.parent().unwrap_or_else(|| unrecognised());
+    let (target_dir, triple) = if tagged(&above) {
         (above, None)
     } else {
-        let root = above.parent().expect("a target directory above the triple");
+        let root = above
+            .parent()
+            .filter(tagged)
+            .unwrap_or_else(|| unrecognised());
         (root, above.file_name().and_then(|n| n.to_str()))
     };
     let mut args = vec![
@@ -405,6 +432,130 @@ fn the_nested_build_follows_the_target_and_profile_of_the_test_binary() {
     }
 }
 
+/// A target directory under a fresh temporary directory, tagged the way
+/// cargo tags its own.
+fn tagged_target_dir() -> (tempfile::TempDir, PathBuf) {
+    let root = tempfile::tempdir().expect("temp dir");
+    let target = root.path().join("tgt");
+    fs::create_dir_all(&target).expect("create the target directory");
+    fs::write(
+        target.join("CACHEDIR.TAG"),
+        "Signature: 8a477f597d28d172789f06886806bc55",
+    )
+    .expect("write CACHEDIR.TAG");
+    (root, target)
+}
+
+/// Cargo 1.100 puts a test binary at
+/// `<target>/[<triple>/]<profile>/build/<package>/<hash>/out/<name>`; the
+/// paths here are the ones it printed. Read as the older `deps/` layout,
+/// the package name is a target triple no compiler builds for (#228).
+#[test]
+fn the_nested_build_reads_the_per_package_build_layout() {
+    let (_root, target) = tagged_target_dir();
+    let t = target.to_string_lossy().into_owned();
+    let unit = "build/rust-disk-partitions/d4b53688b2dea406/out/c_abi-d4b53688b2dea406";
+    for (profile_dir, args) in [
+        ("debug", vec![]),
+        ("release", vec!["--release"]),
+        ("ci-fast", vec!["--profile", "ci-fast"]),
+        (
+            "x86_64-unknown-linux-gnu/debug",
+            vec!["--target", "x86_64-unknown-linux-gnu"],
+        ),
+        (
+            "aarch64-apple-darwin/release",
+            vec!["--target", "aarch64-apple-darwin", "--release"],
+        ),
+    ] {
+        let exe = target.join(profile_dir).join(unit);
+        let mut expected = vec!["--target-dir", t.as_str()];
+        expected.extend(args);
+        let (got_args, got_archive) = nested_build(&exe);
+        assert_eq!(got_args, expected, "{exe:?}");
+        assert_eq!(
+            got_archive,
+            target.join(profile_dir).join("libdisk_partitions.a"),
+            "{exe:?}"
+        );
+    }
+}
+
+/// A guess at an unknown layout is how the link check stopped running
+/// without a failure (#228), so a path that is neither layout panics.
+#[test]
+fn a_test_binary_path_in_neither_layout_is_a_failure() {
+    let (root, target) = tagged_target_dir();
+    let accepted: Vec<_> = [
+        target.join("debug/c_abi-1"),
+        target.join("debug/examples/c_abi-1"),
+        target.join("debug/build/rust-disk-partitions/0123/c_abi-1"),
+        target.join("debug/other/rust-disk-partitions/0123/out/c_abi-1"),
+        // Two directories between the target directory and the profile.
+        target.join("one/two/debug/deps/c_abi-1"),
+        // No CACHEDIR.TAG, so nothing says which directory is the target's.
+        root.path().join("untagged/debug/deps/c_abi-1"),
+    ]
+    .into_iter()
+    .filter_map(|exe| {
+        std::panic::catch_unwind(|| nested_build(&exe))
+            .ok()
+            .map(|read_as| (exe, read_as))
+    })
+    .collect();
+    assert!(
+        accepted.is_empty(),
+        "paths in no known layout were given a build: {accepted:#?}"
+    );
+}
+
+/// The link check itself, run from a target directory for a triple this
+/// machine has no compiler for, must fail and name that triple.
+///
+/// This same binary is hard-linked there rather than copied: a copy that is
+/// executed while another test thread is forking can be refused as busy.
+#[cfg(not(target_os = "windows"))]
+#[test]
+fn the_link_check_fails_when_no_compiler_builds_for_the_target() {
+    let triple = "riscv32imc-unknown-none-elf";
+    let exe = std::env::current_exe().expect("test executable path");
+    let root = tempfile::tempdir_in(exe.parent().expect("directory of the test executable"))
+        .expect("temp dir beside the test executable");
+    let deps = root.path().join(triple).join("debug/deps");
+    fs::create_dir_all(&deps).expect("create the deps directory");
+    fs::write(
+        root.path().join("CACHEDIR.TAG"),
+        "Signature: 8a477f597d28d172789f06886806bc55",
+    )
+    .expect("write CACHEDIR.TAG");
+    let linked = deps.join("c_abi-1");
+    fs::hard_link(&exe, &linked).expect("hard-link the test executable");
+
+    let output = Command::new(&linked)
+        .args([
+            "--exact",
+            "c_header_functions_link_against_the_built_library",
+        ])
+        .env_remove(format!("CC_{triple}"))
+        .env_remove(format!("CC_{}", triple.replace('-', "_")))
+        .env_remove("TARGET_CC")
+        .output()
+        .expect("run the link check");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !output.status.success(),
+        "the link check passed with no compiler for {triple}:\n{text}"
+    );
+    assert!(
+        text.contains(&format!("no C compiler for {triple}")),
+        "the link check failed without naming the compiler it needs:\n{text}"
+    );
+}
+
 #[test]
 fn c_header_functions_link_against_the_built_library() {
     if cfg!(target_os = "windows") {
@@ -426,31 +577,21 @@ fn c_header_functions_link_against_the_built_library() {
         .and_then(|i| build_args.get(i + 1))
         .cloned();
 
+    // No compiler is a failure, never an early return: a check that did not
+    // link reads exactly like one that did (#228). A `--target` build needs a
+    // compiler for that target, because linking a host object against a
+    // foreign archive fails for a reason that has nothing to do with the ABI
+    // (Greptile on #111).
     let cc = match &triple {
-        None => find_c_compiler(),
-        Some(triple) => match target_c_compiler(triple) {
-            Some(cc) => Some(cc),
-            None => {
-                // A `--target` build with no C compiler for that target:
-                // linking a host object against a foreign archive fails
-                // for a reason that has nothing to do with the ABI
-                // (Greptile on #111). Not a CI failure either -- cross
-                // runs set `CC_<triple>` when they want this check.
-                eprintln!(
-                    "no C compiler for {triple} (set CC_{} or TARGET_CC); skipping C link check",
-                    triple.replace('-', "_")
-                );
-                return;
-            }
-        },
-    };
-    let Some(cc) = cc else {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "no C compiler found in CI — the C ABI link check would have been skipped"
-        );
-        eprintln!("no C compiler found (tried $CC, cc, clang, gcc); skipping C link check");
-        return;
+        None => find_c_compiler().unwrap_or_else(|| {
+            panic!("no C compiler found (tried $CC, cc, clang, gcc): install one or set CC")
+        }),
+        Some(triple) => target_c_compiler(triple).unwrap_or_else(|| {
+            panic!(
+                "no C compiler for {triple}: install one and set CC_{} or TARGET_CC",
+                triple.replace('-', "_")
+            )
+        }),
     };
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut build = Command::new(&cargo);
