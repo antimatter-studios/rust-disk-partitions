@@ -53,7 +53,7 @@ path = "src/main.rs"
 # every table through the `extern "C"` functions of the library, the readers
 # and core. It is a program at the end of the link, so nothing inherits them.
 [dependencies]
-rust-fs-core = { version = "0.7.1", features = ["cli", "ffi"] }
+rust-fs-core = { version = "0.7.2", features = ["cli", "ffi"] }
 rust-img-qcow2 = "0.8.0"
 rust-img-vhd = "0.8.0"
 rust-img-vhdx = "0.8.0"

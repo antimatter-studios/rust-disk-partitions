@@ -51,7 +51,7 @@ crc32fast = "1"
 # Block-device traits and the C ABI shared with the image readers.
 # Its C ABI (`fs_core::ffi`) is turned on by this crate's own `ffi` feature,
 # never on this line (rust-fs-core#641).
-rust-fs-core = "0.7.1"
+rust-fs-core = "0.7.2"
 # LUKS2 (src/luks.rs): the key derivation, the keyslot and data ciphers,
 # the header checksum and the JSON metadata. All MIT/Apache-2.0, pure
 # Rust, and unconditional: unlocking is part of the library, not a feature.
