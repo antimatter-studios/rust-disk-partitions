@@ -116,6 +116,18 @@ else
     cat "$SANDBOX/out" >&2
 fi
 
+# A run with every version pinned never resolves over the network: the
+# fixture's versions are the whole answer, so the check cannot drift with
+# crates.io.
+if env NO_PROXY= no_proxy= HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 \
+    http_proxy=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1 \
+    python3 "$SCRIPT" --root "$SANDBOX/good" --check "${LATEST[@]}" >"$SANDBOX/out" 2>&1; then
+    ok "a fully pinned check never resolves over the network"
+else
+    fail "a fully pinned check tried to resolve over the network:"
+    cat "$SANDBOX/out" >&2
+fi
+
 fresh_fixture "$SANDBOX/stale-manifest"
 sed -i 's/rust-fs-core = "0.7.2"/rust-fs-core = "0.5.1"/' "$SANDBOX/stale-manifest/Cargo.toml"
 if python3 "$SCRIPT" --root "$SANDBOX/stale-manifest" --check "${LATEST[@]}" >"$SANDBOX/out" 2>&1; then
