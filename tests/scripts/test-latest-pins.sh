@@ -49,45 +49,45 @@ fresh_fixture() {
 [package]
 name = "fixture"
 [dependencies]
-rust-fs-core = "0.5.2"
+rust-fs-core = "0.7.2"
 EOF
     cat >"$dir/fuzz/Cargo.toml" <<'EOF'
 [dependencies]
-rust-fs-core = { path = "../../rust-fs-core", version = "0.5.2" }
+rust-fs-core = { path = "../../rust-fs-core", version = "0.7.2" }
 EOF
     cat >"$dir/crates/blk-probe/Cargo.toml" <<'EOF'
 [dependencies]
-rust-fs-core = { version = "0.5.2", features = ["cli"] }
-rust-img-qcow2 = "0.7.0"
-rust-img-vhd = "0.7.0"
-rust-img-vhdx = "0.7.0"
-rust-img-vmdk = "0.6.0"
+rust-fs-core = { version = "0.7.2", features = ["cli"] }
+rust-img-qcow2 = "0.9.0"
+rust-img-vhd = "0.9.1"
+rust-img-vhdx = "0.9.0"
+rust-img-vmdk = "0.8.0"
 EOF
     cat >"$dir/.github/workflows/ci.yml" <<'EOF'
 jobs:
   a:
     steps:
-      - run: git clone --depth 1 --branch v0.5.2 https://example.test/rust-fs-core.git ../rust-fs-core
+      - run: git clone --depth 1 --branch v0.7.2 https://example.test/rust-fs-core.git ../rust-fs-core
 EOF
     cat >"$dir/.github/workflows/fuzz.yml" <<'EOF'
 jobs:
   a:
     steps:
-      - run: git clone --depth 1 --branch v0.5.2 https://example.test/rust-fs-core.git ../rust-fs-core
+      - run: git clone --depth 1 --branch v0.7.2 https://example.test/rust-fs-core.git ../rust-fs-core
 EOF
     for wf in release.yml release-blk-probe.yml; do
         cat >"$dir/.github/workflows/$wf" <<'EOF'
 env:
-  FS_CORE_REF: v0.5.2
+  FS_CORE_REF: v0.7.2
 jobs:
   a:
     steps:
       - run: git clone --depth 1 --branch "$FS_CORE_REF" https://example.test/rust-fs-core.git ../rust-fs-core
 EOF
     done
-    make_lock "$dir/Cargo.lock" 0.5.2 0.7.0 0.7.0 0.7.0 0.6.0
-    make_lock "$dir/fuzz/Cargo.lock" 0.5.2
-    make_lock "$dir/crates/blk-probe/fuzz/Cargo.lock" 0.5.2 0.7.0 0.7.0 0.7.0 0.6.0
+    make_lock "$dir/Cargo.lock" 0.7.2 0.9.0 0.9.1 0.9.0 0.8.0
+    make_lock "$dir/fuzz/Cargo.lock" 0.7.2
+    make_lock "$dir/crates/blk-probe/fuzz/Cargo.lock" 0.7.2 0.9.0 0.9.1 0.9.0 0.8.0
 }
 
 make_lock() {
@@ -117,7 +117,7 @@ else
 fi
 
 fresh_fixture "$SANDBOX/stale-manifest"
-sed -i 's/rust-fs-core = "0.5.2"/rust-fs-core = "0.5.1"/' "$SANDBOX/stale-manifest/Cargo.toml"
+sed -i 's/rust-fs-core = "0.7.2"/rust-fs-core = "0.5.1"/' "$SANDBOX/stale-manifest/Cargo.toml"
 if python3 "$SCRIPT" --root "$SANDBOX/stale-manifest" --check "${LATEST[@]}" >"$SANDBOX/out" 2>&1; then
     fail "the check mode accepted a stale Cargo.toml pin"
 elif grep -qF "Cargo.toml" "$SANDBOX/out" && grep -qF "0.5.1" "$SANDBOX/out"; then
@@ -128,7 +128,7 @@ else
 fi
 
 fresh_fixture "$SANDBOX/stale-tag"
-sed -i 's/FS_CORE_REF: v0.5.2/FS_CORE_REF: v0.5.1/' "$SANDBOX/stale-tag/.github/workflows/release.yml"
+sed -i 's/FS_CORE_REF: v0.7.2/FS_CORE_REF: v0.5.1/' "$SANDBOX/stale-tag/.github/workflows/release.yml"
 if python3 "$SCRIPT" --root "$SANDBOX/stale-tag" --check "${LATEST[@]}" >"$SANDBOX/out" 2>&1; then
     fail "the check mode accepted a stale workflow tag"
 elif grep -qF "release.yml" "$SANDBOX/out"; then
@@ -143,7 +143,7 @@ python3 - "$SANDBOX/stale-lock/Cargo.lock" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-s = s.replace('name = "rust-fs-core"\nversion = "0.5.2"', 'name = "rust-fs-core"\nversion = "0.5.1"')
+s = s.replace('name = "rust-fs-core"\nversion = "0.7.2"', 'name = "rust-fs-core"\nversion = "0.5.1"')
 open(p, "w").write(s)
 PY
 if python3 "$SCRIPT" --root "$SANDBOX/stale-lock" --check "${LATEST[@]}" >"$SANDBOX/out" 2>&1; then
@@ -157,6 +157,8 @@ fi
 
 # --- 2. The update mode rewrites every declaration consistently ------------
 fresh_fixture "$SANDBOX/update"
+sed -i 's/"0.7.2"/"0.5.2"/g; s/v0.7.2/v0.5.2/g' "$SANDBOX/update/Cargo.toml" "$SANDBOX/update/fuzz/Cargo.toml" "$SANDBOX/update/crates/blk-probe/Cargo.toml" "$SANDBOX/update/.github/workflows/"*.yml
+sed -i 's/rust-img-qcow2 = "0.9.0"/rust-img-qcow2 = "0.7.0"/; s/rust-img-vhd = "0.9.1"/rust-img-vhd = "0.7.0"/; s/rust-img-vhdx = "0.9.0"/rust-img-vhdx = "0.7.0"/; s/rust-img-vmdk = "0.8.0"/rust-img-vmdk = "0.6.0"/' "$SANDBOX/update/crates/blk-probe/Cargo.toml"
 rm -f "$SANDBOX/update/Cargo.lock" "$SANDBOX/update/fuzz/Cargo.lock" \
     "$SANDBOX/update/crates/blk-probe/fuzz/Cargo.lock"
 if python3 "$SCRIPT" --root "$SANDBOX/update" --update "${LATEST[@]}" >"$SANDBOX/out" 2>&1; then
