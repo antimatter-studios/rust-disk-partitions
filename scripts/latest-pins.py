@@ -61,8 +61,8 @@ def fetch_json(url, token=None):
         return json.load(resp)
 
 
-def newest_crate(name, token=None):
-    data = fetch_json(f"https://crates.io/api/v1/crates/{name}", token)
+def newest_crate(name):
+    data = fetch_json(f"https://crates.io/api/v1/crates/{name}")
     version = data["crate"]["max_stable_version"]
     if not version or not NAME_RE.match(version):
         raise SystemExit(f"{name}: crates.io returned no stable version ({version!r})")
@@ -71,7 +71,7 @@ def newest_crate(name, token=None):
 
 def resolve_latest():
     token = os.environ.get("GITHUB_TOKEN")
-    versions = {name: newest_crate(name, token) for name in CRATES}
+    versions = {name: newest_crate(name) for name in CRATES}
     tags = fetch_json(
         "https://api.github.com/repos/antimatter-studios/rust-fs-core/tags?per_page=100",
         token,
@@ -320,11 +320,7 @@ def main():
     if args.versions_file:
         expected = read_versions_file(args.versions_file)
     else:
-        expected = None
-        if not args.version:
-            expected = resolve_latest()
-        if expected is None:
-            expected = resolve_latest()
+        overrides = {}
         for item in args.version:
             if "=" not in item:
                 raise SystemExit(f"--version expects NAME=VERSION, got {item!r}")
@@ -333,7 +329,12 @@ def main():
                 raise SystemExit(f"--version names unknown crate {name!r}")
             if not NAME_RE.match(version):
                 raise SystemExit(f"--version {name}: invalid version {version!r}")
-            expected[name] = version
+            overrides[name] = version
+        if len(overrides) == len(CRATES):
+            expected = overrides
+        else:
+            expected = resolve_latest()
+            expected.update(overrides)
 
     recorded = {
         name: {"version": expected[name], "tag": f"v{expected[name]}"}
