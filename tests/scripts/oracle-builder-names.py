@@ -198,11 +198,12 @@ def exercise(work, bindir, repo, kinds, fault=""):
                 else:
                     assert {case.name for case in out.iterdir()} == {
                         "linear", "striped", "synology", "shr", "two-mdas", "raid", "thin",
+                        "mixed",
                     }
                     expected = {name for _, action, namespace, name in events
                                 if action == "create" and namespace == "vg"}
                     names = {path.read_text().strip() for path in out.glob("*/vg-name")}
-                    assert len(names) == 7 and names <= expected
+                    assert len(names) == 8 and names <= expected
                     for case in ("raid", "thin"):
                         vg = (out / case / "vg-name").read_text().strip()
                         table = (out / case / "dm.table").read_text().splitlines()

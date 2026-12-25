@@ -23,6 +23,9 @@
 #   thin/      two PVs holding a thin pool (64 KiB blocks) and t, a thin
 #              volume written in places and left with holes, and snap, a
 #              thin snapshot of t taken before t was written again
+#   mixed/     two MBR disks, each with a plain partition, a member of an
+#              md RAID1 (metadata 1.0) and an LVM PV, beside one another;
+#              the LV `span` runs from one disk's PV onto the other's
 #
 # Each case holds the member images (`pv-<n>.img` or `disk-<n>.img`),
 # and `<name>.bin` for each volume: every byte the kernel's device returned
@@ -308,6 +311,37 @@ done
 vgcfgbackup "${LVM[@]}" -q -f "$d/vg.txt" "$vg"
 dmsetup table | grep "^${vg//-/--}-" > "$d/dm.table"
 finish
+
+# --- mixed: a plain partition, an md member and a PV on each MBR disk ----
+d="$out/mixed"
+mkdir -p "$d"
+raid1=()
+pvs=()
+for n in 0 1; do
+    truncate -s 48M "$d/disk-$n.img"
+    printf 'label: dos\nsize=8MiB, type=83\nsize=16MiB, type=fd\ntype=8e\n' \
+        | sfdisk -q "$d/disk-$n.img"
+    attach "$d/disk-$n.img"
+    l=$attached_loop
+    raid1+=("${l}p2")
+    pvs+=("${l}p3")
+done
+udevadm settle || true
+for n in 0 1; do
+    fill "${loops[$((${#loops[@]} - 2 + n))]}p1" "plain-$n" "$d"
+done
+mdadm --create "$md1" --run --level=1 --raid-devices=2 --metadata=1.0 "${raid1[@]}" </dev/null
+mds+=("$md1")
+mdadm --wait "$md1" >/dev/null 2>&1 || true
+fill "$md1" array "$d"
+mdadm --wait "$md1" >/dev/null 2>&1 || true
+use_devices "${pvs[@]}"
+pvcreate "${LVM[@]}" -q "${pvs[@]}"
+start_vg oracle-mixed 1M "${pvs[@]}"
+lvcreate "${LVM[@]}" -q -y -l 100%FREE -n span "$vg"
+fill "/dev/$vg/span" span "$d"
+finish
+stop_mds
 
 for l in "${loops[@]}"; do losetup -d "$l"; done
 loops=()

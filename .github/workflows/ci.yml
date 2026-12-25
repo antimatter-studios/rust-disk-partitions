@@ -407,6 +407,17 @@ jobs:
         run: |
           bash ../rust-fs-core/scripts/tier.sh "test (oracle lvm)" oracle-lvm 50 3550 -- cargo test --locked --quiet --features oracle --test oracle_lvm -- --nocapture
           bash ../rust-fs-core/scripts/test-floor.sh oracle-lvm 3
+      # ONE ENTRY POINT OVER BOTH SETS OF FIXTURES (#227). volumes::scan is
+      # handed only the disks the md and LVM steps above built, and must
+      # list every array and volume on them with the kernel's bytes.
+      - name: build the volumes oracle tests
+        run: cargo test --locked --features oracle --test oracle_volumes --no-run
+      - name: test the volumes oracle
+        shell: bash
+        # Floor: every test in the target must run.
+        run: |
+          bash ../rust-fs-core/scripts/tier.sh "test (oracle volumes)" oracle-volumes 40 3000 -- cargo test --locked --quiet --features oracle --test oracle_volumes -- --nocapture
+          bash ../rust-fs-core/scripts/test-floor.sh oracle-volumes 7
       # THE KERNEL AS THE LUKS2 ORACLE. scripts/make-luks-oracle.sh has
       # cryptsetup make LUKS2 volumes (argon2id, argon2i, pbkdf2-sha256 and
       # pbkdf2-sha512 over 256- and 512-bit keys and 512- and 4096-byte
