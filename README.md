@@ -12,6 +12,11 @@ opens a disk image (raw, qcow2, VHD, VHDX, VMDK), probes it with this library
 and prints JSON. The tool is released as tarballs on `blk-probe-v<version>`
 tags; the library on `v<version>` tags and crates.io.
 
+The C ABI (`disk_partitions::capi` and the `fs_core_*` functions it hands
+devices through) is behind the `ffi` feature, which is off by default. Build
+the static library a C program links with `cargo build --release --features
+ffi`, or `chore staticlib`.
+
 ## What it does
 
 Given a `BlockRead` (a tiny trait: `read_at(offset, buf)` + `size_bytes()`),

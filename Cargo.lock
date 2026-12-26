@@ -500,9 +500,9 @@ dependencies = [
 
 [[package]]
 name = "rust-fs-core"
-version = "0.5.2"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8d5109c3aff2e9fbeedd31aee4a10c618f38b9fc09a000b35c707a92b8c2aaf"
+checksum = "42b5df30fd9f9401cb623ac911d32029e1459fc848a8b896b4d32eb9e1a49cc9"
 dependencies = [
  "clap",
  "clap_complete",
@@ -517,9 +517,9 @@ dependencies = [
 
 [[package]]
 name = "rust-img-qcow2"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e63c45180ec503b45510b544c6af73cf01233c8312774afc319016db04d9ce3"
+checksum = "5f9248f89099a59157cc13775ccb5e885023b6e2319af46fd3a056ce6a8427c8"
 dependencies = [
  "flate2",
  "rust-fs-core",
@@ -529,9 +529,9 @@ dependencies = [
 
 [[package]]
 name = "rust-img-vhd"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0335e5b818bd91fa2b8a7bef93e883190e8dd577a8a4d127c59bb0ec59fb55a1"
+checksum = "5a950c42fe7d50e58527374b238f7fc37b57f75a4e9b766edadc4c3ba68ee862"
 dependencies = [
  "rust-fs-core",
  "serde",
@@ -539,9 +539,9 @@ dependencies = [
 
 [[package]]
 name = "rust-img-vhdx"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5cab7f609ea1c50de087d4870e0ea1362614d21f47eff96f183a163842851cc8"
+checksum = "c7245f306f35c18216bbf6df1305f563cb7e9a36d754a9fd40a2d8494a5b2ac1"
 dependencies = [
  "crc32c",
  "rust-fs-core",
@@ -550,9 +550,9 @@ dependencies = [
 
 [[package]]
 name = "rust-img-vmdk"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42ad1d2d68d646487a4b181c121bbe4b49f54c91bc4b5f6b1b7d805edbe3b8cf"
+checksum = "a1a32f4f3a9f6abcebd5752aad46065ad3ab8d5e872071b798cfa1689794f362"
 dependencies = [
  "flate2",
  "rust-fs-core",

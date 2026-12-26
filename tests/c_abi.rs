@@ -738,8 +738,18 @@ fn c_header_functions_link_against_the_built_library() {
     let mut build = Command::new(&cargo);
     // `rustc` rather than `build`, to be told what the archive needs from the
     // platform. No colour: CI sets CARGO_TERM_COLOR, and the answer is read.
+    // `ffi` by name: the C ABI is off by default, and an archive built
+    // without it defines none of these functions.
     build
-        .args(["rustc", "--locked", "--lib", "--color", "never"])
+        .args([
+            "rustc",
+            "--locked",
+            "--lib",
+            "--features",
+            "ffi",
+            "--color",
+            "never",
+        ])
         .args(&build_args)
         .args(["--", "--print", "native-static-libs"]);
     let built = build

@@ -133,7 +133,7 @@ tasks:
       # when the target is already installed. It runs here rather than in the
       # consumer because the triple is ours.
       - 'rustup target add {{.TRIPLE}}'
-      - 'cargo build --release --target {{.TRIPLE}}'
+      - 'cargo build --release --target {{.TRIPLE}} --features ffi'
       - 'mkdir -p "{{.OUT}}/include"'
       - 'cp target/{{.TRIPLE}}/release/lib{{.LIBNAME}}.a "{{.OUT}}/lib{{.LIBNAME}}.a"'
       - 'cp include/{{.LIBNAME}}.h "{{.OUT}}/include/{{.LIBNAME}}.h"'
@@ -199,8 +199,8 @@ tasks:
   test:
     desc: The suite, in debug, where overflow checks are on
     cmds:
-      - 'cargo build --locked --all-targets'
-      - '../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 34400 -- cargo test --locked --all-targets'
+      - 'cargo build --locked --all-targets --features ffi'
+      - '../rust-fs-core/scripts/tier.sh "test (debug)" debug 520 34400 -- cargo test --locked --all-targets --features ffi'
       - 'bash ../rust-fs-core/scripts/test-floor.sh debug 258'
 
   test:release:
@@ -209,8 +209,8 @@ tasks:
     # wrap silently in release, and this crate's inputs are numbers off a
     # disk. tests/ci_profile.rs holds the debug run to being a debug run.
     cmds:
-      - 'cargo test --locked --release --all-targets --no-run'
-      - '../rust-fs-core/scripts/tier.sh "test (release)" release 520 34400 -- cargo test --locked --release --all-targets'
+      - 'cargo test --locked --release --all-targets --features ffi --no-run'
+      - '../rust-fs-core/scripts/tier.sh "test (release)" release 520 34400 -- cargo test --locked --release --all-targets --features ffi'
       - 'bash ../rust-fs-core/scripts/test-floor.sh release 258'
 
   test:oracle:
@@ -251,6 +251,18 @@ tasks:
       # line), so 38 / ~2720; ~30% over that is 50 / 3550. Was 40 / 3000.
       - '../rust-fs-core/scripts/tier.sh "test (oracle lvm)" oracle-lvm 50 3550 -- cargo test --locked --quiet --features oracle --test oracle_lvm -- --nocapture'
       - 'bash ../rust-fs-core/scripts/test-floor.sh oracle-lvm 3'
+
+  test:oracle-volumes:
+    desc: Every md array and LVM volume found from the disks alone, against the kernel
+    # Needs both `sudo scripts/make-md-oracle.sh tmp/md-oracle` and
+    # `sudo scripts/make-lvm-oracle.sh tmp/lvm-oracle` first; the test fails
+    # naming the missing one otherwise.
+    cmds:
+      - 'cargo test --locked --features oracle --test oracle_volumes --no-run'
+      # Budget: the starting row of a new tier, the same 40 / 3000 as the
+      # other small oracles; one summary line per test.
+      - '../rust-fs-core/scripts/tier.sh "test (oracle volumes)" oracle-volumes 40 3000 -- cargo test --locked --quiet --features oracle --test oracle_volumes -- --nocapture'
+      - 'bash ../rust-fs-core/scripts/test-floor.sh oracle-volumes 7'
 
   test:oracle-luks:
     desc: LUKS2 volumes unlocked by this crate against the kernel's dm-crypt
@@ -306,6 +318,8 @@ tasks:
       - 'FS_CORE_CALLER=crates/blk-probe bash ../rust-fs-core/scripts/changelog-check.sh'
       - task: test:scripts
       - cargo fmt --check
+      - cargo clippy --locked --all-targets --features ffi -- -D warnings
+      # The build a Rust consumer gets: no C ABI (rust-fs-core#641).
       - cargo clippy --locked --all-targets -- -D warnings
       - cargo clippy --locked -p rust-blk-probe --all-targets -- -D warnings
 

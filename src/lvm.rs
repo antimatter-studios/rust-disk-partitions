@@ -607,6 +607,9 @@ pub struct LogicalVolumeInfo {
     pub id: String,
     /// Its segments, ordered by first logical extent.
     pub segments: Vec<Segment>,
+    /// Whether the metadata marks it `VISIBLE`. The sub-volumes a raid,
+    /// mirror or thin volume is built on are not.
+    pub visible: bool,
 }
 
 /// A volume group, as its metadata describes it.
@@ -755,6 +758,8 @@ impl VolumeGroup {
                     name: lv_name.to_string(),
                     id: lv.str("id").unwrap_or_default().to_string(),
                     segments,
+                    visible: matches!(lv.get("status"), Some(Value::List(flags))
+                        if flags.contains(&Value::Str("VISIBLE".into()))),
                 });
             }
         }
@@ -891,6 +896,18 @@ pub fn scan<R: BlockRead>(devices: Vec<R>) -> LvmScan<R> {
         });
     }
     found
+}
+
+/// Whether any raid or mirror under `runs` reads around a missing image.
+fn runs_degraded(runs: &[Run]) -> bool {
+    runs.iter().any(|run| match &run.map {
+        Map::Striped { .. } => false,
+        Map::Raid(raid) => raid
+            .images
+            .iter()
+            .any(|image| image.as_deref().is_none_or(runs_degraded)),
+        Map::Thin(thin) => runs_degraded(&thin.meta) || runs_degraded(&thin.data),
+    })
 }
 
 /// One mapped run of a logical volume, resolved to device indexes.
@@ -1489,6 +1506,29 @@ impl<R: BlockRead> LogicalVolume<R> {
             size,
             info,
         })
+    }
+
+    /// Whether some raid or mirror image is on a physical volume that was
+    /// not given, and is read around.
+    pub fn is_degraded(&self) -> bool {
+        runs_degraded(&self.runs)
+    }
+
+    /// For a volume whose segments each lie on one physical volume: every
+    /// segment in order as its device's index, the byte it starts at there
+    /// and its length. `None` when any segment is striped, mirrored, raid
+    /// or thin.
+    pub(crate) fn end_to_end(&self) -> Option<Vec<(usize, u64, u64)>> {
+        self.runs
+            .iter()
+            .map(|run| match &run.map {
+                Map::Striped { stripes, .. } => match stripes.as_slice() {
+                    &[(device, start)] => Some((device, start, run.len)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
     }
 
     /// The volume as the metadata describes it.
