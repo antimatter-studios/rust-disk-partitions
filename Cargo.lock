@@ -467,7 +467,7 @@ checksum = "323c417e1d9665a65b263ec744ba09030cfb277e9daa0b018a4ab62e57bc8189"
 
 [[package]]
 name = "rust-blk-probe"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "rust-disk-partitions",
  "rust-fs-core",
@@ -479,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "rust-disk-partitions"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "aes",
  "argon2",
