@@ -228,13 +228,12 @@ fn commits_entire_tree(scripts: &[String]) -> bool {
                 continue;
             };
             match *sub {
-                "add" => {
+                "add"
                     if words[at + 2..]
                         .iter()
-                        .any(|w| matches!(*w, "-A" | "--all" | "."))
-                    {
-                        stages_all = true;
-                    }
+                        .any(|w| matches!(*w, "-A" | "--all" | ".")) =>
+                {
+                    stages_all = true;
                 }
                 "commit" => commits = true,
                 _ => {}
