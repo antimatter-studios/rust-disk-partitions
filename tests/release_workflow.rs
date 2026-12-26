@@ -204,6 +204,119 @@ fn the_fs_core_sibling_tag_is_stated_once() {
     );
 }
 
+/// Whether `scripts` stage every change in the work tree and commit it.
+///
+/// `git commit -am` misses untracked files such as the downloaded
+/// `resolved-versions.json`, so staging must be a whole-tree add.
+fn commits_entire_tree(scripts: &[String]) -> bool {
+    let mut stages_all = false;
+    let mut commits = false;
+    for script in scripts {
+        let joined = script.replace("\\\n", " ");
+        for command in joined.split(['\n', ';', '|', '&', '(', ')']) {
+            let words: Vec<&str> = command.split_whitespace().collect();
+            let Some(at) = words
+                .iter()
+                .position(|w| !w.contains('=') || w.starts_with('-'))
+            else {
+                continue;
+            };
+            if words.get(at) != Some(&"git") {
+                continue;
+            }
+            let Some(sub) = words.get(at + 1) else {
+                continue;
+            };
+            match *sub {
+                "add" => {
+                    if words[at + 2..]
+                        .iter()
+                        .any(|w| matches!(*w, "-A" | "--all" | "."))
+                    {
+                        stages_all = true;
+                    }
+                }
+                "commit" => commits = true,
+                _ => {}
+            }
+        }
+    }
+    stages_all && commits
+}
+
+/// Every place the publish job packages or publishes after rewriting the
+/// dependency graph without committing the result first, or hides the dirty
+/// tree with `--allow-dirty`.
+fn dirty_tree_gaps(yaml: &str) -> Vec<String> {
+    let doc = load(yaml);
+    let jobs = doc
+        .as_mapping_get("jobs")
+        .and_then(Yaml::as_mapping)
+        .expect("the workflow has jobs");
+    let mut gaps = Vec::new();
+    let mut checked = 0;
+    for (name, job) in jobs {
+        let name = name.as_str().unwrap_or("?");
+        let Some(steps) = job.as_mapping_get("steps").and_then(Yaml::as_sequence) else {
+            continue;
+        };
+        let update_at = steps.iter().position(|step| {
+            step.as_mapping_get("run")
+                .and_then(Yaml::as_str)
+                .is_some_and(|run| {
+                    run.lines()
+                        .any(|line| line.contains("latest-pins.py") && line.contains("--update"))
+                })
+        });
+        let Some(update_at) = update_at else {
+            continue;
+        };
+        for (i, step) in steps.iter().enumerate().skip(update_at + 1) {
+            let Some(run) = step.as_mapping_get("run").and_then(Yaml::as_str) else {
+                continue;
+            };
+            for words in cargo_invocations(run) {
+                if !matches!(words[0].as_str(), "package" | "publish") {
+                    continue;
+                }
+                checked += 1;
+                let between: Vec<String> = steps[update_at + 1..i]
+                    .iter()
+                    .filter_map(|s| s.as_mapping_get("run").and_then(Yaml::as_str))
+                    .map(str::to_owned)
+                    .collect();
+                if !commits_entire_tree(&between) {
+                    gaps.push(format!(
+                        "job {name}: cargo {} runs after latest-pins.py --update \
+                         without committing the rewritten pins and resolved-versions.json",
+                        words.join(" ")
+                    ));
+                }
+                if words.iter().any(|w| w == "--allow-dirty") {
+                    gaps.push(format!(
+                        "job {name}: cargo {} uses --allow-dirty instead of packaging a clean tree",
+                        words.join(" ")
+                    ));
+                }
+            }
+        }
+    }
+    if checked == 0 {
+        gaps.push("no job packages or publishes after applying the resolved pins".to_owned());
+    }
+    gaps
+}
+
+#[test]
+fn the_publish_job_packages_a_clean_tree_after_resolving_pins() {
+    let gaps = dirty_tree_gaps(&workflow());
+    assert!(
+        gaps.is_empty(),
+        "{WORKFLOW} rewrites Cargo.toml, Cargo.lock and downloads resolved-versions.json \
+         before packaging, so it must commit that tree before cargo package/publish: {gaps:#?}"
+    );
+}
+
 /// The readers above answer for the inputs they are meant to catch, and
 /// not for the ones they are not.
 #[test]
@@ -238,4 +351,34 @@ fn the_readers_discriminate() {
 
     let clones = "jobs:\n  a:\n    steps:\n      - run: git clone --depth 1 --branch v0.2.10 https://github.com/antimatter-studios/rust-fs-core.git ../rust-fs-core\n";
     assert_eq!(fs_core_clone_refs(clones), vec!["v0.2.10"]);
+
+    let clean = "jobs:\n  publish:\n    steps:\n      - run: python3 scripts/latest-pins.py --update --versions-file resolved-versions.json\n      - run: |\n          git add -A\n          git commit -m pins\n      - run: cargo package --locked --no-verify\n";
+    assert_eq!(dirty_tree_gaps(clean), Vec::<String>::new(), "{clean}");
+    let dirty = clean.replace(
+        "      - run: |\n          git add -A\n          git commit -m pins\n",
+        "",
+    );
+    assert!(
+        dirty_tree_gaps(&dirty)
+            .iter()
+            .any(|g| g.contains("without committing the rewritten pins")),
+        "{dirty}"
+    );
+    let partial = clean.replace("git add -A", "git commit -am pins && true");
+    assert!(
+        dirty_tree_gaps(&partial)
+            .iter()
+            .any(|g| g.contains("without committing the rewritten pins")),
+        "{partial}"
+    );
+    let allow = clean.replace(
+        "cargo package --locked --no-verify",
+        "cargo package --locked --allow-dirty --no-verify",
+    );
+    assert!(
+        dirty_tree_gaps(&allow)
+            .iter()
+            .any(|g| g.contains("--allow-dirty")),
+        "{allow}"
+    );
 }
