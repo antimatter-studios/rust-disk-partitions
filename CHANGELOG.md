@@ -9,6 +9,27 @@ pull request; a release gathers them into a section here.
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-26
+
+### Added
+
+- **One call goes from a set of disks to the md arrays and LVM2 volumes on them.** `volumes::scan` takes whole disks, partitions or images in any order, walks MBR and GPT tables, assembles every `md` array, including nested ones, and opens every logical volume, on `md` or not. What is neither is returned as a plain device, and what is damaged or unsupported is returned with an error naming it.
+- **An array or volume lying end to end over its members says which one holds a byte.** `Assembled::device_map` is rust-fs-core's `DeviceMap` for linear arrays and for logical volumes whose segments are each on one physical volume.
+- **A logical volume says whether it is degraded and whether it is hidden.** `LogicalVolume::is_degraded` and `LogicalVolumeInfo::visible`.
+
+### Changed
+
+- **Release workflows resolve the newest sibling versions and record them.** A release resolves the latest stable `rust-fs-core` and image-reader releases at run time, rewrites every pin and lockfile consistently, and records the resolved versions in the release notes and attestation. `scripts/latest-pins.py` keeps the checked-in pins current and its `--check` mode fails on any stale pin.
+
+- **Breaking: the C ABI is behind an `ffi` feature that is off by default.** `disk_partitions::capi`, and rust-fs-core's `fs_core::ffi` under it, are compiled only when a consumer asks for `features = ["ffi"]`. A build of `libdisk_partitions.a` needs `--features ffi`; without it the archive has no C entry points. A Rust consumer no longer inherits the `#[no_mangle]` functions, so two versions in one program no longer define each symbol twice.
+- **Breaking: `rust-fs-core` is 0.7.2.** The block-device traits in this crate's public API are that release's.
+
+### Fixed
+
+- **`blk.probe` rejects an unknown single-dash option as a flag.** `blk.probe -x` exits 1 with `blk.probe: unknown flag: -x` on stderr and nothing on stdout instead of opening `-x` as a path and exiting 2.
+
+- **`blk.probe` rejects a non-UTF-8 path as an argument error.** A path argument that is not valid UTF-8 exits 1 with one `blk.probe:` diagnostic and no panic, and `--version` and help still answer with a non-UTF-8 argument on the line.
+
 ## [0.8.0] — 2026-12-15
 
 ### Added
@@ -738,7 +759,8 @@ this release.
 
 - Initial release: MBR and GPT partition-table probing.
 
-[Unreleased]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/antimatter-studios/rust-disk-partitions/compare/v0.6.1...v0.7.0

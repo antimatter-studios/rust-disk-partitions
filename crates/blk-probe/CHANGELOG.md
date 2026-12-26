@@ -13,6 +13,20 @@ the rust-disk-partitions workspace, released on `blk-probe-v<version>` tags.
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-12-26
+
+### Changed
+
+- **The blk.probe release resolves the newest sibling versions and records them.** The release resolves the latest stable `rust-fs-core` and image-reader releases at run time, builds against them, and records the resolved versions in the release notes and attestation.
+
+- The probe and its image readers use the published `rust-fs-core` 0.7.2: rust-img-qcow2, rust-img-vhd and rust-img-vhdx 0.8.0, and rust-img-vmdk 0.7.0.
+
+### Fixed
+
+- **An unknown single-dash option is rejected as a flag.** `blk.probe -x` exits 1 with `blk.probe: unknown flag: -x` on stderr and nothing on stdout instead of treating `-x` as a path and exiting 2.
+
+- **A non-UTF-8 path argument is an argument error.** `blk.probe` exits 1 with one `blk.probe:` diagnostic instead of panicking and exiting 101, and `--version` and help still answer when another argument on the line is not valid UTF-8.
+
 ## [0.2.2] — 2026-12-19
 
 ### Changed
