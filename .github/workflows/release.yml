@@ -110,6 +110,23 @@ jobs:
           python3 scripts/latest-pins.py --update --versions-file resolved-versions.json
           tag="$(python3 -c 'import json; print(json.load(open("resolved-versions.json"))["rust-fs-core"]["tag"])')"
           echo "FS_CORE_REF=$tag" >> "$GITHUB_ENV"
+      # RESOLVING THE PINS MAKES THE TREE DIRTY, and `cargo package --locked`
+      # refuses a dirty work tree (#238). The packaged tree must be the pinned
+      # one the test job verified, so commit the rewrites and the downloaded
+      # resolved-versions.json here rather than relaxing cargo's check: the
+      # package and publish steps then both see a clean tree on that commit.
+      - name: commit the resolved pins so packaging sees a clean tree
+        shell: bash
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          git add -A
+          git commit --no-verify -m "chore: apply resolved sibling pins for $GITHUB_REF_NAME"
+          test -z "$(git status --porcelain)"
       - name: clone rust-fs-core sibling (path dep)
         shell: bash
         run: git clone --depth 1 --branch "$FS_CORE_REF" https://github.com/antimatter-studios/rust-fs-core.git ../rust-fs-core
