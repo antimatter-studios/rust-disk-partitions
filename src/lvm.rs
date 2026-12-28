@@ -1063,6 +1063,9 @@ impl<R: BlockRead> Mapper<'_, R> {
                     "{name}: segments leave a gap at extent {next}"
                 )));
             }
+            let start = next
+                .checked_mul(ext)
+                .ok_or_else(|| LvmError::Corrupt(format!("{name}: segment offset overflows")))?;
             let len = seg
                 .extent_count
                 .checked_mul(ext)
@@ -1076,7 +1079,7 @@ impl<R: BlockRead> Mapper<'_, R> {
                     )))
                 }
                 "mirror" => {
-                    let (images, gone) = self.images(seg, depth)?;
+                    let (images, _, gone) = self.images(seg, depth)?;
                     if !survives(1, None, &images) {
                         return Err(gone.expect("an image is missing"));
                     }
@@ -1103,25 +1106,26 @@ impl<R: BlockRead> Mapper<'_, R> {
                     )))
                 }
             };
-            runs.push(Run {
-                start: next * ext,
-                len,
-                map,
-            });
-            next += seg.extent_count;
+            runs.push(Run { start, len, map });
+            next = next
+                .checked_add(seg.extent_count)
+                .ok_or_else(|| LvmError::Corrupt(format!("{name}: extent count overflows")))?;
         }
-        Ok((runs, next * ext))
+        let size = next
+            .checked_mul(ext)
+            .ok_or_else(|| LvmError::Corrupt(format!("{name}: volume size overflows")))?;
+        Ok((runs, size))
     }
 
-    /// Each image's runs, `None` for an image on a PV that was not given,
-    /// and the first such PV's error, which is the answer when too many
-    /// images are missing for the volume to be read.
+    /// Each image's runs and size, `None` for an image on a PV that was
+    /// not given, and the first such PV's error, which is the answer when
+    /// too many images are missing for the volume to be read.
     #[allow(clippy::type_complexity)]
     fn images(
         &self,
         seg: &Segment,
         depth: u32,
-    ) -> Result<(Vec<Option<Vec<Run>>>, Option<LvmError>), LvmError> {
+    ) -> Result<(Vec<Option<Vec<Run>>>, Vec<Option<u64>>, Option<LvmError>), LvmError> {
         if seg.images.is_empty() {
             return Err(LvmError::Corrupt(
                 "a raid or mirror segment with no images".into(),
@@ -1129,17 +1133,22 @@ impl<R: BlockRead> Mapper<'_, R> {
         }
         let mut gone = None;
         let mut images = Vec::with_capacity(seg.images.len());
+        let mut sizes = Vec::with_capacity(seg.images.len());
         for image in &seg.images {
             match self.map(image, depth + 1) {
-                Ok((runs, _)) => images.push(Some(runs)),
+                Ok((runs, size)) => {
+                    images.push(Some(runs));
+                    sizes.push(Some(size));
+                }
                 Err(e @ LvmError::MissingPv(_)) => {
                     gone.get_or_insert(e);
                     images.push(None);
+                    sizes.push(None);
                 }
                 Err(e) => return Err(e),
             }
         }
-        Ok((images, gone))
+        Ok((images, sizes, gone))
     }
 
     fn raid(&self, name: &str, seg: &Segment, depth: u32) -> Result<Map, LvmError> {
@@ -1150,7 +1159,7 @@ impl<R: BlockRead> Mapper<'_, R> {
                 seg.metadata.len()
             )));
         }
-        let (images, gone) = self.images(seg, depth)?;
+        let (images, sizes, gone) = self.images(seg, depth)?;
         let n = images.len() as u64;
         // Every image's superblock describes the array; the first one
         // present is read, and the rest are not needed to place data.
@@ -1210,6 +1219,16 @@ impl<R: BlockRead> Mapper<'_, R> {
         }
         if !survives(level, raid10, &images) {
             return Err(gone.expect("an image is missing"));
+        }
+        for (slot, size) in sizes.iter().enumerate() {
+            if let Some(size) = size {
+                if *size == 0 || sb.data_offset >= *size {
+                    return Err(LvmError::Corrupt(format!(
+                        "{name}: dm-raid data offset {} is not inside image {slot} of {size} bytes",
+                        sb.data_offset
+                    )));
+                }
+            }
         }
         Ok(Map::Raid(Box::new(RaidMap {
             level,
@@ -1280,6 +1299,9 @@ impl<R: BlockRead> Mapper<'_, R> {
             )));
         }
         let per_stripe = seg.extent_count / n;
+        let per_stripe_bytes = per_stripe
+            .checked_mul(ext)
+            .ok_or_else(|| LvmError::Corrupt("stripe size overflows".into()))?;
         let mut stripes = Vec::new();
         for st in &seg.stripes {
             let pv = self
@@ -1304,7 +1326,7 @@ impl<R: BlockRead> Mapper<'_, R> {
                 .checked_mul(ext)
                 .and_then(|o| o.checked_add(pv.pe_start))
                 .ok_or_else(|| LvmError::Corrupt("extent offset overflows".into()))?;
-            let end = off.checked_add(per_stripe * ext);
+            let end = off.checked_add(per_stripe_bytes);
             if end.is_none_or(|e| e > self.devices[dev].size_bytes()) {
                 return Err(LvmError::Corrupt(format!(
                     "{name}: stripe runs past the end of {}",
@@ -1313,7 +1335,7 @@ impl<R: BlockRead> Mapper<'_, R> {
             }
             stripes.push((dev, off));
         }
-        if n > 1 && !(per_stripe * ext).is_multiple_of(seg.stripe_size) {
+        if n > 1 && !per_stripe_bytes.is_multiple_of(seg.stripe_size) {
             return Err(LvmError::Unsupported(format!(
                 "{name}: stripe size {} does not divide the extent run",
                 seg.stripe_size
@@ -1326,6 +1348,12 @@ impl<R: BlockRead> Mapper<'_, R> {
     }
 }
 
+/// The total byte size `runs` cover: the end of the last run, or `None`
+/// if a run's end overflows `u64`.
+fn runs_size(runs: &[Run]) -> Option<u64> {
+    runs.last().map_or(Some(0), |r| r.start.checked_add(r.len))
+}
+
 /// Read `buf` at `offset` of the volume `runs` describe.
 fn read_runs<R: BlockRead>(
     devices: &[R],
@@ -1335,17 +1363,25 @@ fn read_runs<R: BlockRead>(
 ) -> fs_core::Result<()> {
     let mut done = 0usize;
     while done < buf.len() {
-        let pos = offset + done as u64;
+        let remaining = (buf.len() - done) as u64;
+        let out_of_bounds = |offset: u64, len: u64| fs_core::Error::OutOfBounds {
+            offset,
+            len,
+            size: runs_size(runs).unwrap_or(u64::MAX),
+        };
+        let pos = offset
+            .checked_add(done as u64)
+            .ok_or_else(|| out_of_bounds(offset, remaining))?;
         let run = runs
             .iter()
-            .find(|r| pos >= r.start && pos < r.start + r.len)
-            .ok_or(fs_core::Error::OutOfBounds {
-                offset: pos,
-                len: (buf.len() - done) as u64,
-                size: runs.last().map_or(0, |r| r.start + r.len),
-            })?;
+            .find(|r| pos >= r.start && r.start.checked_add(r.len).is_some_and(|end| pos < end))
+            .ok_or_else(|| out_of_bounds(pos, remaining))?;
+        let end = run
+            .start
+            .checked_add(run.len)
+            .ok_or_else(|| out_of_bounds(pos, remaining))?;
         let within = pos - run.start;
-        let room = (run.start + run.len - pos) as usize;
+        let room = usize::try_from(end - pos).unwrap_or(usize::MAX);
         let want = room.min(buf.len() - done);
         let take = match &run.map {
             Map::Striped {
@@ -1354,17 +1390,21 @@ fn read_runs<R: BlockRead>(
             } => {
                 let (dev, at, take) = if stripes.len() == 1 {
                     let (d, o) = stripes[0];
-                    (d, o + within, want)
+                    let at = o
+                        .checked_add(within)
+                        .ok_or_else(|| out_of_bounds(pos, remaining))?;
+                    (d, at, want)
                 } else {
                     let n = stripes.len() as u64;
                     let k = within / stripe_size;
                     let inner = within % stripe_size;
                     let (d, o) = stripes[(k % n) as usize];
-                    (
-                        d,
-                        o + (k / n) * stripe_size + inner,
-                        ((stripe_size - inner) as usize).min(want),
-                    )
+                    let at = (k / n)
+                        .checked_mul(*stripe_size)
+                        .and_then(|x| x.checked_add(inner))
+                        .and_then(|x| o.checked_add(x))
+                        .ok_or_else(|| out_of_bounds(pos, remaining))?;
+                    (d, at, ((stripe_size - inner) as usize).min(want))
                 };
                 devices[dev].read_at(at, &mut buf[done..done + take])?;
                 take
@@ -1375,7 +1415,14 @@ fn read_runs<R: BlockRead>(
                 let member = |slot: usize, off: u64, b: &mut [u8]| -> fs_core::Result<bool> {
                     match &raid.images[slot] {
                         Some(runs) => {
-                            read_runs(devices, runs, raid.data_offset + off, b).map(|()| true)
+                            let at = raid.data_offset.checked_add(off).ok_or_else(|| {
+                                fs_core::Error::OutOfBounds {
+                                    offset: raid.data_offset,
+                                    len: off,
+                                    size: runs_size(runs).unwrap_or(u64::MAX),
+                                }
+                            })?;
+                            read_runs(devices, runs, at, b).map(|()| true)
                         }
                         None => Ok(false),
                     }
