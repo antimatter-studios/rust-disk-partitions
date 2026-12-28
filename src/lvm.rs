@@ -1681,6 +1681,30 @@ version = 1
         }
     }
 
+    /// A device whose declared size is larger than the bytes it serves,
+    /// so metadata arithmetic can name extents past the backing vector.
+    struct HugeMem {
+        data: Vec<u8>,
+        size: u64,
+    }
+    impl BlockRead for HugeMem {
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> fs_core::Result<()> {
+            let too_big = || fs_core::Error::OutOfBounds {
+                offset,
+                len: buf.len() as u64,
+                size: self.data.len() as u64,
+            };
+            let o = usize::try_from(offset).map_err(|_| too_big())?;
+            let end = o.checked_add(buf.len()).filter(|&e| e <= self.data.len());
+            let end = end.ok_or_else(too_big)?;
+            buf.copy_from_slice(&self.data[o..end]);
+            Ok(())
+        }
+        fn size_bytes(&self) -> u64 {
+            self.size
+        }
+    }
+
     /// Sectors per extent in the volume groups built here (64 KiB).
     const EXT_SECTORS: u64 = 128;
     const EXT: u64 = EXT_SECTORS * SECTOR;
@@ -2329,6 +2353,95 @@ pool = "pool_tdata"
             }
         }
     }
+    /// A dm-raid superblock whose data offset is near `u64::MAX*512`
+    /// must fail cleanly rather than wrap `data_offset + off` back to the
+    /// start of the image (or panic on the addition in a debug build).
+    #[test]
+    fn a_dm_raid_data_offset_past_the_image_is_refused_without_wrapping() {
+        let lvs = format!(
+            "r {{\nid = \"r\"\nsegment1 {{\nstart_extent = 0\nextent_count = 4\ntype = \"raid1\"\n\
+             device_count = 2\nraids = [\"r_rmeta_0\", \"r_rimage_0\", \"r_rmeta_1\", \"r_rimage_1\"]\n}}\n}}\n\
+             {}{}{}{}",
+            sub_lv("r_rmeta_0", "pv0", 10, 1),
+            sub_lv("r_rimage_0", "pv0", 11, 5),
+            sub_lv("r_rmeta_1", "pv1", 10, 1),
+            sub_lv("r_rimage_1", "pv1", 11, 5),
+        );
+        let text = vg_text(5, &lvs);
+        let offset_sectors = u64::MAX / SECTOR;
+        let mut pv0 = pv_image(&uuid(0), &text, MDA_HEADER_SIZE);
+        let mut pv1 = pv_image(&uuid(1), &text, MDA_HEADER_SIZE);
+        for pv in [&mut pv0, &mut pv1] {
+            pv[at(10)..at(10) + SECTOR as usize].copy_from_slice(&dm_raid_sb(
+                1,
+                0,
+                16,
+                offset_sectors,
+            ));
+        }
+        let result = LogicalVolume::open(vec![Mem(pv0), Mem(pv1)], "r").and_then(|lv| {
+            let mut b = [0u8; 512];
+            lv.read_at(512, &mut b).map_err(LvmError::Block)
+        });
+        assert!(
+            matches!(
+                result,
+                Err(LvmError::Corrupt(_))
+                    | Err(LvmError::Block(fs_core::Error::OutOfBounds { .. }))
+            ),
+            "{result:?}"
+        );
+    }
+
+    /// Two segments each whose extent count fits in `u64`, but whose
+    /// sum makes the logical-volume size overflow `next * ext`. The
+    /// second run also ends past `u64::MAX`.
+    #[test]
+    fn mapper_extent_sum_overflow_is_refused() {
+        let first = u64::MAX / SECTOR;
+        let lvs = format!(
+            "big {{\nid = \"b\"\n\
+             segment1 {{\nstart_extent = 0\nextent_count = {first}\n\
+             type = \"striped\"\nstripe_count = 1\nstripes = [\"pv0\", 0]\n}}\n\
+             segment2 {{\nstart_extent = {first}\nextent_count = 2\n\
+             type = \"striped\"\nstripe_count = 1\nstripes = [\"pv0\", 0]\n}}\n}}\n"
+        );
+        let text = vg_text(5, &lvs)
+            .replace("extent_size = 128", "extent_size = 1")
+            .replace("pe_start = 2048", "pe_start = 0")
+            .replace(
+                &format!("pe_count = {PE_COUNT}"),
+                &format!("pe_count = {}", i64::MAX),
+            );
+        let pv0 = pv_image(&uuid(0), &text, MDA_HEADER_SIZE);
+        let result = LogicalVolume::open(
+            vec![HugeMem {
+                data: pv0,
+                size: u64::MAX,
+            }],
+            "big",
+        );
+        assert!(matches!(result, Err(LvmError::Corrupt(_))), "{result:?}");
+    }
+
+    /// `read_runs` must not overflow `run.start + run.len` while finding
+    /// the run that holds the requested byte.
+    #[test]
+    fn reading_a_run_whose_end_overflows_is_an_error() {
+        let devs = vec![Mem(vec![0u8; DEV])];
+        let runs = vec![Run {
+            start: u64::MAX - 8,
+            len: 16,
+            map: Map::Striped {
+                stripe_size: 0,
+                stripes: vec![(0, 0)],
+            },
+        }];
+        let mut buf = [0u8; 4];
+        let result = read_runs(&devs, &runs, u64::MAX - 8, &mut buf);
+        assert!(result.is_err(), "{result:?}");
+    }
+
     /// raid1 and mirror volumes with one image's PV missing read the
     /// other image, whichever is gone.
     #[test]
