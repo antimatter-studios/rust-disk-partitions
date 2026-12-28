@@ -704,4 +704,60 @@ mod tests {
             "{error}"
         );
     }
+
+    /// A logical partition in an MBR extended container is a partition,
+    /// and the member inside it is found there rather than on the
+    /// container's EBR sector.
+    #[test]
+    fn members_inside_an_mbr_extended_partition_are_found() {
+        let members = [raid1_member(7, 0, 1, 0x5a).0, raid1_member(7, 1, 1, 0x5a).0];
+        let sectors_each = members[0].len() as u64 / 512;
+        let first_lba = 9u64;
+        let second_ebr_lba = first_lba + sectors_each;
+        let second_lba = second_ebr_lba + 8;
+        let total = second_lba + sectors_each;
+        let mut disk = vec![0u8; (total * 512) as usize];
+        // Primary slot 0 is the extended container, starting at LBA 1.
+        let mbr = 446;
+        disk[mbr + 4] = 0x0f;
+        disk[mbr + 8..mbr + 12].copy_from_slice(&1u32.to_le_bytes());
+        disk[mbr + 12..mbr + 16].copy_from_slice(&((total - 1) as u32).to_le_bytes());
+        disk[510..512].copy_from_slice(&[0x55, 0xaa]);
+        // EBR 1 holds logical partition 5 and links to EBR 2.
+        let ebr = 512usize;
+        let at = ebr + 446;
+        disk[at + 4] = 0x83;
+        disk[at + 8..at + 12].copy_from_slice(&8u32.to_le_bytes());
+        disk[at + 12..at + 16].copy_from_slice(&(sectors_each as u32).to_le_bytes());
+        let at = at + 16;
+        disk[at + 4] = 0x0f;
+        disk[at + 8..at + 12].copy_from_slice(&((second_ebr_lba - 1) as u32).to_le_bytes());
+        disk[at + 12..at + 16].copy_from_slice(&((total - second_ebr_lba) as u32).to_le_bytes());
+        disk[ebr + 510..ebr + 512].copy_from_slice(&[0x55, 0xaa]);
+        // EBR 2 holds logical partition 6.
+        let ebr = (second_ebr_lba * 512) as usize;
+        let at = ebr + 446;
+        disk[at + 4] = 0x83;
+        disk[at + 8..at + 12].copy_from_slice(&8u32.to_le_bytes());
+        disk[at + 12..at + 16].copy_from_slice(&(sectors_each as u32).to_le_bytes());
+        disk[ebr + 510..ebr + 512].copy_from_slice(&[0x55, 0xaa]);
+        for (i, member) in members.iter().enumerate() {
+            let lba = if i == 0 { first_lba } else { second_lba };
+            let start = (lba * 512) as usize;
+            disk[start..start + member.len()].copy_from_slice(member);
+        }
+        let found = scan(vec![named("sda", disk)]);
+        assert!(found.refused.is_empty(), "{:?}", found.refused);
+        assert_eq!(found.arrays.len(), 1, "{found:?}");
+        assert_eq!(
+            found.arrays[0].members,
+            ["sda partition 5", "sda partition 6"]
+        );
+        assert!(found.arrays[0].missing.is_empty());
+        assert!(
+            found.arrays[0].device.is_ok(),
+            "{:?}",
+            found.arrays[0].device
+        );
+    }
 }
