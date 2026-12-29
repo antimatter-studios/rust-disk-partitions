@@ -13,7 +13,8 @@
 #
 #   release.yml  a job runs scripts/package.sh once for each of PLATFORMS,
 #                each on a runner that builds that platform natively; the
-#                legs hand their tarballs on with actions/upload-artifact;
+#                legs hand their tarballs on with rust-fs-core's upload-artifact
+#                action, never a direct actions/upload-artifact;
 #                one job that `needs:` them downloads them, attests the
 #                *.tar.gz with actions/attest-build-provenance, and only
 #                then attaches the tarballs AND their .sha256 files with
@@ -56,7 +57,8 @@ jobs = doc.get("jobs") or {}
 gaps = []
 
 ATTEST = "actions/attest-build-provenance@"
-UPLOAD = "actions/upload-artifact@"
+UPLOAD = "antimatter-studios/rust-fs-core/.github/actions/upload-artifact@"
+DIRECT_UPLOAD = "actions/upload-artifact@"
 DOWNLOAD = "actions/download-artifact@"
 
 def native(platform, runner):
@@ -130,6 +132,12 @@ for platform in platforms:
             gaps.append(f"{kind}: job {name} packages {platform} on {runner}, "
                         f"which does not build {platform} natively")
 
+for name, job in jobs.items():
+    for s in job.get("steps") or []:
+        if uses(s, DIRECT_UPLOAD):
+            gaps.append(f"{kind}: job {name} uses a direct {DIRECT_UPLOAD} "
+                        f"instead of {UPLOAD}latest")
+
 if kind == "release":
     # --- the legs hand their tarballs on ----------------------------------
     for name in packaging_jobs:
@@ -201,7 +209,7 @@ jobs:
     steps:
       - run: |
           tarball="\$(bash scripts/package.sh target/release/blk_probe "\${GITHUB_REF_NAME#v}" \${{ matrix.platform }} dist)"
-      - uses: actions/upload-artifact@$SHA # v4.6.2
+      - uses: antimatter-studios/rust-fs-core/.github/actions/upload-artifact@latest
   publish:
     needs: [package]
     permissions:
@@ -260,6 +268,9 @@ refused "darwin-arm64 built on an Intel runner" \
 refused "legs that do not hand their tarballs on" \
     "does not upload it as an artifact" \
     '/actions\/upload-artifact/d'
+refused "legs that upload with a direct actions/upload-artifact action" \
+    "uses a direct actions/upload-artifact@" \
+    's|antimatter-studios/rust-fs-core/.github/actions/upload-artifact@latest|actions/upload-artifact@v4|'
 refused "an attesting job that does not download the legs' tarballs" \
     "attests tarballs it did not download" \
     '/actions\/download-artifact/d'
