@@ -21,8 +21,7 @@
 //!
 //! # What is not walked
 //!
-//! Logical partitions inside an MBR extended partition, and a logical
-//! volume that is itself an `md` member or a physical volume.
+//! A logical volume that is itself an `md` member or a physical volume.
 //!
 //! Read-only: every device here is a [`BlockRead`], which has no write.
 
@@ -435,16 +434,35 @@ fn partitions(disk: &NamedDevice) -> crate::Result<Option<Vec<NamedDevice>>> {
     if kind == TableKind::Mbr && holds_boot_sector_filesystem(disk)? {
         return Ok(None);
     }
-    let pieces: Vec<(u64, NamedDevice)> = table
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
+    let mut pieces: Vec<(u64, NamedDevice)> = Vec::new();
+    if kind == TableKind::Mbr {
+        let mut sector = [0u8; crate::SECTOR_SIZE_USIZE];
+        disk.read_at(0, &mut sector)?;
+        let all = crate::mbr::parse_all_entries(&sector, disk.source.size_bytes())?;
+        for (i, p) in all.into_iter().enumerate() {
             let number = p.slot.map_or(i as u64, u64::from) + 1;
-            let slice = OwnedSlice::new(disk.source.clone(), p.start, p.length);
-            let name = format!("{} partition {number}", disk.name);
-            (p.start, NamedDevice::new(name, Arc::new(slice)))
-        })
-        .collect();
+            let extended = matches!(
+                p.kind,
+                crate::PartitionKind::Mbr { type_byte, .. }
+                    if crate::mbr::entry_role(type_byte)
+                        == crate::mbr::EntryRole::ExtendedContainer
+            );
+            if extended {
+                let before = pieces.len();
+                walk_extended(disk, p.start, p.length, &mut pieces);
+                if pieces.len() == before {
+                    push_piece(disk, number, p.start, p.length, &mut pieces);
+                }
+            } else {
+                push_piece(disk, number, p.start, p.length, &mut pieces);
+            }
+        }
+    } else {
+        for (i, p) in table.iter().enumerate() {
+            let number = p.slot.map_or(i as u64, u64::from) + 1;
+            push_piece(disk, number, p.start, p.length, &mut pieces);
+        }
+    }
     if pieces.is_empty() {
         return Ok(None);
     }
@@ -463,6 +481,83 @@ fn partitions(disk: &NamedDevice) -> crate::Result<Option<Vec<NamedDevice>>> {
         }
     }
     Ok(Some(pieces.into_iter().map(|(_, piece)| piece).collect()))
+}
+
+/// Most logical partitions an MBR extended chain may hold. A real chain
+/// is far shorter; this bounds a cycle a corrupt link could make.
+const MAX_LOGICAL_PARTITIONS: usize = 128;
+
+/// A partition slice of `disk`, reported by `number` (one-based).
+fn push_piece(
+    disk: &NamedDevice,
+    number: u64,
+    start: u64,
+    length: u64,
+    pieces: &mut Vec<(u64, NamedDevice)>,
+) {
+    let slice = OwnedSlice::new(disk.source.clone(), start, length);
+    let name = format!("{} partition {number}", disk.name);
+    pieces.push((start, NamedDevice::new(name, Arc::new(slice))));
+}
+
+/// The logical partitions in the MBR extended container starting at
+/// `start`. Each EBR names its own partition relative to itself and the
+/// next EBR relative to the container; logical partitions are numbered
+/// from 5, as Linux numbers them.
+fn walk_extended(
+    disk: &NamedDevice,
+    start: u64,
+    length: u64,
+    pieces: &mut Vec<(u64, NamedDevice)>,
+) {
+    let base = start / crate::SECTOR_SIZE;
+    let end = base + length / crate::SECTOR_SIZE;
+    let mut visited: Vec<u64> = Vec::new();
+    let mut next = Some(base);
+    let mut number = 5u64;
+    let mut sector = [0u8; crate::SECTOR_SIZE_USIZE];
+    while let Some(lba) = next {
+        if visited.len() >= MAX_LOGICAL_PARTITIONS
+            || visited.contains(&lba)
+            || lba < base
+            || lba >= end
+        {
+            break;
+        }
+        visited.push(lba);
+        let Some(offset) = lba.checked_mul(crate::SECTOR_SIZE) else {
+            break;
+        };
+        if disk.read_at(offset, &mut sector).is_err() || sector[510..512] != [0x55, 0xaa] {
+            break;
+        }
+        let entry = 446;
+        let field = |at: usize| {
+            u64::from(u32::from_le_bytes(
+                sector[at..at + 4].try_into().expect("four bytes"),
+            ))
+        };
+        let type_byte = sector[entry + 4];
+        let count = field(entry + 12);
+        if crate::mbr::entry_role(type_byte) == crate::mbr::EntryRole::Volume && count != 0 {
+            let Some(partition_lba) = lba.checked_add(field(entry + 8)) else {
+                break;
+            };
+            push_piece(
+                disk,
+                number,
+                partition_lba * crate::SECTOR_SIZE,
+                count * crate::SECTOR_SIZE,
+                pieces,
+            );
+            number += 1;
+        }
+        let link = entry + 16;
+        let link_type = sector[link + 4];
+        next = (crate::mbr::entry_role(link_type) == crate::mbr::EntryRole::ExtendedContainer
+            && field(link + 12) != 0)
+            .then(|| base + field(link + 8));
+    }
 }
 
 /// Whether byte 0 of `disk` starts a filesystem that keeps its boot code
@@ -702,6 +797,62 @@ mod tests {
         assert!(
             error.to_string().contains("sda and sdb are both"),
             "{error}"
+        );
+    }
+
+    /// A logical partition in an MBR extended container is a partition,
+    /// and the member inside it is found there rather than on the
+    /// container's EBR sector.
+    #[test]
+    fn members_inside_an_mbr_extended_partition_are_found() {
+        let members = [raid1_member(7, 0, 1, 0x5a).0, raid1_member(7, 1, 1, 0x5a).0];
+        let sectors_each = members[0].len() as u64 / 512;
+        let first_lba = 9u64;
+        let second_ebr_lba = first_lba + sectors_each;
+        let second_lba = second_ebr_lba + 8;
+        let total = second_lba + sectors_each;
+        let mut disk = vec![0u8; (total * 512) as usize];
+        // Primary slot 0 is the extended container, starting at LBA 1.
+        let mbr = 446;
+        disk[mbr + 4] = 0x0f;
+        disk[mbr + 8..mbr + 12].copy_from_slice(&1u32.to_le_bytes());
+        disk[mbr + 12..mbr + 16].copy_from_slice(&((total - 1) as u32).to_le_bytes());
+        disk[510..512].copy_from_slice(&[0x55, 0xaa]);
+        // EBR 1 holds logical partition 5 and links to EBR 2.
+        let ebr = 512usize;
+        let at = ebr + 446;
+        disk[at + 4] = 0x83;
+        disk[at + 8..at + 12].copy_from_slice(&8u32.to_le_bytes());
+        disk[at + 12..at + 16].copy_from_slice(&(sectors_each as u32).to_le_bytes());
+        let at = at + 16;
+        disk[at + 4] = 0x0f;
+        disk[at + 8..at + 12].copy_from_slice(&((second_ebr_lba - 1) as u32).to_le_bytes());
+        disk[at + 12..at + 16].copy_from_slice(&((total - second_ebr_lba) as u32).to_le_bytes());
+        disk[ebr + 510..ebr + 512].copy_from_slice(&[0x55, 0xaa]);
+        // EBR 2 holds logical partition 6.
+        let ebr = (second_ebr_lba * 512) as usize;
+        let at = ebr + 446;
+        disk[at + 4] = 0x83;
+        disk[at + 8..at + 12].copy_from_slice(&8u32.to_le_bytes());
+        disk[at + 12..at + 16].copy_from_slice(&(sectors_each as u32).to_le_bytes());
+        disk[ebr + 510..ebr + 512].copy_from_slice(&[0x55, 0xaa]);
+        for (i, member) in members.iter().enumerate() {
+            let lba = if i == 0 { first_lba } else { second_lba };
+            let start = (lba * 512) as usize;
+            disk[start..start + member.len()].copy_from_slice(member);
+        }
+        let found = scan(vec![named("sda", disk)]);
+        assert!(found.refused.is_empty(), "{:?}", found.refused);
+        assert_eq!(found.arrays.len(), 1, "{found:?}");
+        assert_eq!(
+            found.arrays[0].members,
+            ["sda partition 5", "sda partition 6"]
+        );
+        assert!(found.arrays[0].missing.is_empty());
+        assert!(
+            found.arrays[0].device.is_ok(),
+            "{:?}",
+            found.arrays[0].device
         );
     }
 }
