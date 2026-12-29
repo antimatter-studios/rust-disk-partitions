@@ -216,7 +216,7 @@ jobs:
         # uploads under one name is an error, and a leg's log is the one
         # thing that distinguishes it.
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: antimatter-studios/rust-fs-core/.github/actions/upload-artifact@latest
         with:
           name: tier-logs-debug-${{ matrix.os }}
           path: tmp/logs/
@@ -266,7 +266,7 @@ jobs:
         # failed. A quiet tier is only honest if the detail it did not
         # print is still retrievable.
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: antimatter-studios/rust-fs-core/.github/actions/upload-artifact@latest
         with:
           name: tier-logs-release
           path: tmp/logs/
@@ -444,7 +444,7 @@ jobs:
           bash ../rust-fs-core/scripts/test-floor.sh oracle-luks 13
       - name: keep the tier logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: antimatter-studios/rust-fs-core/.github/actions/upload-artifact@latest
         with:
           name: tier-logs-oracle
           path: tmp/logs/
@@ -530,7 +530,7 @@ jobs:
           fi
       - name: keep the tier logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: antimatter-studios/rust-fs-core/.github/actions/upload-artifact@latest
         with:
           name: tier-logs-blk-probe-${{ matrix.os }}
           path: tmp/logs/
@@ -582,7 +582,7 @@ jobs:
           tarball="$(bash crates/blk-probe/scripts/package.sh target/release/blk_probe "$version" ${{ matrix.platform }} dist)"
           bash crates/blk-probe/scripts/check-package.sh "$tarball"
       - name: keep the tarball
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: antimatter-studios/rust-fs-core/.github/actions/upload-artifact@latest
         with:
           name: blk-probe-tarball-${{ matrix.platform }}
           path: dist/
@@ -658,14 +658,14 @@ jobs:
           bash crates/blk-probe/scripts/check-package.sh "$tarball"
       - name: keep the tier logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: antimatter-studios/rust-fs-core/.github/actions/upload-artifact@latest
         with:
           name: tier-logs-macos
           path: tmp/logs/
           if-no-files-found: warn
       - name: keep the tarball
         if: ${{ !cancelled() && steps.tarball.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: antimatter-studios/rust-fs-core/.github/actions/upload-artifact@latest
         with:
           name: blk-probe-tarball-darwin-arm64
           path: dist/
